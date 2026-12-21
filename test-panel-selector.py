@@ -62,7 +62,7 @@ curl() {{
   return 7
 }}
 """
-    for args in (['--status', '--json'], ['--repair-plan', '--json'], ['--backup'], ['--verify-backup', '/fixture/backup']):
+    for args in (['--status', '--json'], ['--repair-plan', '--json'], ['--backup'], ['--verify-backup', '/fixture/backup'], ['--prepare-restore', '/fixture/backup']):
         out = run(harness + 'run_packaged_3xui ' + ' '.join(args) + '\n')
         assert out.returncode == 17 and out.stdout.splitlines() == args, out
         assert 'Установка 3x-ui' not in out.stderr, out

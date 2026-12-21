@@ -160,6 +160,8 @@ GitHub Actions checks installer syntax, routing, diagnostics, backups and IP loo
 
 3x-ui SQLite backup: `sudo bash gowave-pro.sh --backup-3xui`. The online snapshot includes panel settings, admins and clients and is stored privately in `/var/backups/gowave-3xui/`. Use the printed directory with `sudo bash gowave-pro.sh --verify-backup-3xui DIR` to check SHA-256 and SQLite integrity. This does not restore data or include Nginx, certificates, or other server files. The database is unencrypted and contains secrets; keep it private.
 
+3x-ui restore staging: `sudo bash gowave-pro.sh --prepare-restore-3xui DIR`. Validates the backup and checks local panel and subscription bindings, then places an independent copy in a private `restore-*` directory. It does not replace the live database, change services, or restore Nginx or TLS material.
+
 ## Troubleshooting
 
 | Symptom | Check |

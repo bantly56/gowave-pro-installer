@@ -6,6 +6,11 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 3x-ui 1.1.5 · Подготовка восстановления / Restore staging
+
+- `--prepare-restore-3xui DIR` проверяет SQLite, SHA-256 и локальные привязки, затем создаёт отдельную папку `restore-*`. Рабочая база не заменяется.
+- Verified that official 3x-ui boots from a staged test database and preserves administrator login and both subscription formats in an isolated loopback fixture.
+
 ## 3x-ui 1.1.4 · Копия базы / Database backup
 
 - `--backup-3xui` сохраняет согласованный снимок SQLite без остановки панели; `--verify-backup-3xui DIR` проверяет контрольную сумму и SQLite без восстановления.

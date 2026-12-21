@@ -1008,19 +1008,19 @@ choose_panel() {
 run_packaged_3xui() {
   local arch digest asset
   case "$(uname -m)" in
-    x86_64|amd64) arch=amd64; digest=fccf57985394a9ff810a55cc6fcd8f2c5a3b1c8a089cf618f593b9da24f35b44 ;;
-    aarch64|arm64) arch=arm64; digest=85adee0c0b84baf74e00e0337a4817919367399afd114c570727bf19ae6a6994 ;;
+    x86_64|amd64) arch=amd64; digest=b34f3daf3f2867f3a36fd3612071710636fdcea16156accba685110617d53cb5 ;;
+    aarch64|arm64) arch=arm64; digest=1ce3cb6b9521730dfa7419536aea914269bf85d2ba10029f09eb6d284812f16e ;;
     *) die 'Режим 3x-ui поддерживает Linux amd64 и arm64.' ;;
   esac
   asset="$tmp/gowave-3xui"
   curl -q --proto '=https' --proto-redir '=https' -fLsS \
     --connect-timeout 15 --max-time 120 --max-filesize 20971520 --retry 2 -o "$asset" \
-    "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.1.4/gowave-3xui-linux-$arch" ||
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.1.5/gowave-3xui-linux-$arch" ||
     die 'Не удалось скачать модуль 3x-ui.'
   printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
     die 'Контрольная сумма модуля 3x-ui не совпала. Модуль не запущен.'
   chmod 0700 -- "$asset" || die 'Не удалось подготовить модуль 3x-ui.'
-  if [[ ${1:-} == --status || ${1:-} == --repair-plan || ${1:-} == --backup || ${1:-} == --verify-backup ]]; then
+  if [[ ${1:-} == --status || ${1:-} == --repair-plan || ${1:-} == --backup || ${1:-} == --verify-backup || ${1:-} == --prepare-restore ]]; then
     "$asset" "$@"
   else
     "$asset" || die 'Установка 3x-ui не подтверждена.'
@@ -1042,6 +1042,7 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --repair-plan-3xui [--json]  Предпросмотр ремонта 3x-ui без изменений
   sudo bash gowave-pro.sh --backup-3xui              Согласованная копия базы SQLite 3x-ui
   sudo bash gowave-pro.sh --verify-backup-3xui DIR   Проверка сохранённой копии 3x-ui
+  sudo bash gowave-pro.sh --prepare-restore-3xui DIR  Подготовка отдельной базы 3x-ui без подмены
   sudo bash gowave-pro.sh --backup           Копия SQLite и конфигурации
   sudo bash gowave-pro.sh --verify-backup FILE  Проверка архива и .sha256
   sudo bash gowave-pro.sh --prepare-restore FILE  Извлечь проверенную копию отдельно
@@ -1077,20 +1078,21 @@ case "${1:-}" in
     shift
     check_dns_plan "$@" || die 'Проверка DNS не пройдена.'
     exit 0 ;;
-  --backup-3xui|--verify-backup-3xui)
+  --backup-3xui|--verify-backup-3xui|--prepare-restore-3xui)
     module_action=--backup
     if [[ $1 == --backup-3xui ]]; then
       [[ $# -eq 1 ]] || die 'Используйте --backup-3xui без аргументов.'
       [[ -f /etc/x-ui/x-ui.db && ! -L /etc/x-ui/x-ui.db ]] || die 'Не найдена стандартная установка 3x-ui.'
     else
-      [[ $# -eq 2 ]] || die 'Укажите папку: --verify-backup-3xui DIR.'
+      [[ $# -eq 2 ]] || die "Укажите папку: $1 DIR."
       module_action=--verify-backup
+      [[ $1 != --prepare-restore-3xui ]] || module_action=--prepare-restore
     fi
     (( EUID == 0 )) || die "Запустите $1 с sudo."
     for cmd in curl mktemp sha256sum python3; do
       command -v "$cmd" >/dev/null || die "Не найдена команда $cmd."
     done
-    if [[ $module_action == --backup ]]; then
+    if [[ $module_action == --backup || $module_action == --prepare-restore ]]; then
       command -v flock >/dev/null || die 'Не найдена команда flock.'
       lock_installer
     fi
