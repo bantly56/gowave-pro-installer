@@ -557,11 +557,7 @@ fetch_happ_catalog_profile() {
 select_mihomo_template() {
   local choice file digest
   local base='https://raw.githubusercontent.com/CatFeth/mihomo-templates/4916a252891d9a73a20a8f3258518804c9eb2553/subscriptions-templates'
-  printf '%s\n' 'Шаблон подписки Mihomo (выбор Happ сохраняется отдельно):' \
-    '  1. Штатный шаблон GoWave (по умолчанию).' \
-    '  2. CatFeth Quantum Direct — остальное напрямую.' \
-    '  3. CatFeth Quantum Proxy — остальное через VPN.' \
-    '  4. CatFeth Quantum Direct iOS — вариант для Mihomo-совместимых приложений на iOS.'
+  mihomo_template_list
   read -r -p 'Выберите 1–4 [1]: ' choice || die 'Не удалось прочитать выбор Mihomo.'
   GW_PRO_MIHOMO_NAME=''
   GW_PRO_MIHOMO_FILE=''
@@ -603,13 +599,7 @@ select_install_profiles() {
     *) die 'Неизвестный профиль ресурсов.' ;;
   esac
 
-  printf '%s\n' 'Маршрутизация подписок Happ (остальные клиенты без изменений):' \
-    '  1. Штатная: ничего не менять (по умолчанию).' \
-    '  2. Весь трафик через VPN.' \
-    '  3. Частные адреса напрямую, остальное через VPN.' \
-    '  4. Домены .ru, .su, .рф и частные адреса напрямую, остальное через VPN.' \
-    '  5. Свой локальный экспорт Happ (JSON или файл со ссылкой happ://routing/…).' \
-    '  6. Выбрать готовый именованный профиль из каталога.' 
+  happ_mode_list
   read -r -p 'Выберите 1–6 [1]: ' choice || die 'Не удалось прочитать выбор маршрутизации.'
   case "${choice:-1}" in
     1) GW_PRO_ROUTE_MODE=default ;;
@@ -640,6 +630,206 @@ select_install_profiles() {
   printf 'Профиль панели: %s. Маршрутизация Happ: %s.\n' "$GW_PRO_RESOURCE_PROFILE" "$GW_PRO_ROUTE_MODE"
 }
 
+happ_mode_list() {
+  printf '%s\n' 'Маршрутизация подписок Happ (остальные клиенты без изменений):' \
+    '  1. Штатная: ничего не менять (по умолчанию).' \
+    '  2. Весь трафик через VPN.' \
+    '  3. Частные адреса напрямую, остальное через VPN.' \
+    '  4. Домены .ru, .su, .рф и частные адреса напрямую, остальное через VPN.' \
+    '  5. Свой локальный экспорт Happ (JSON или файл со ссылкой happ://routing/…).' \
+    '  6. Выбрать готовый именованный профиль из каталога.'
+}
+
+mihomo_template_list() {
+  printf '%s\n' 'Шаблон подписки Mihomo (выбор Happ сохраняется отдельно):' \
+    '  1. Штатный шаблон GoWave (по умолчанию).' \
+    '  2. CatFeth Quantum Direct — остальное напрямую.' \
+    '  3. CatFeth Quantum Proxy — остальное через VPN.' \
+    '  4. CatFeth Quantum Direct iOS — вариант для Mihomo-совместимых приложений на iOS.'
+}
+
+list_routing_profiles() {
+  happ_mode_list
+  printf '\n%s\n' 'Каталог Happ (пункт 6):'
+  happ_catalog_list
+  printf '\n'
+  mihomo_template_list
+}
+
+emit_happ_helper() {
+  cat <<'GW_HAPP_PROFILE'
+import base64
+import copy
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit, unquote
+
+NAME = "GoWave Pro Happ Routing"
+PREFIX = "happ://routing/onadd/"
+LOCAL = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"]
+LISTS = ("DirectSites", "DirectIp", "ProxySites", "ProxyIp", "BlockSites", "BlockIp")
+
+def make_profile(mode):
+    if mode not in {"full", "lan", "ru"}:
+        raise ValueError("неизвестный пресет")
+    profile = {key: [] for key in LISTS}
+    profile.update(Name="GoWave Pro Routing", GlobalProxy="true", RemoteDns="", DomesticDns="",
+                   Geoipurl="", Geositeurl="", DnsHosts={}, DomainStrategy="AsIs", FakeDNS="false")
+    if mode in {"lan", "ru"}:
+        profile["DirectIp"] = list(LOCAL)
+    if mode == "ru":
+        profile["DirectSites"] = ["domain:ru", "domain:su", "domain:xn--p1ai"]
+    return profile
+
+def unique_object(items):
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise ValueError("в JSON повторяются имена полей")
+        result[key] = value
+    return result
+
+def load_profile(path):
+    if not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("нужен локальный файл Happ JSON или deeplink не больше 64 КиБ")
+    text = path.read_text(encoding="utf-8-sig").strip()
+    if text.startswith("happ://routing/"):
+        match = re.fullmatch(r"happ://routing/(?:add|onadd)/([^\s]+)", text)
+        if not match:
+            raise ValueError("неизвестный формат ссылки Happ")
+        data = unquote(match[1])
+        text = base64.b64decode(data + "=" * (-len(data) % 4), altchars=b"-_", validate=True).decode("utf-8")
+    return json.loads(text, object_pairs_hook=unique_object)
+
+def validate_profile(profile):
+    if not isinstance(profile, dict) or not isinstance(profile.get("Name"), str) or not 1 <= len(profile["Name"].strip()) <= 100:
+        raise ValueError("профиль Happ должен содержать Name")
+    global_proxy = profile.get("GlobalProxy")
+    if type(global_proxy) is not bool and global_proxy not in ("true", "false"):
+        raise ValueError("профиль Happ должен содержать GlobalProxy")
+    if not any(key in profile for key in LISTS):
+        raise ValueError("не найдено полей маршрутизации Happ")
+    for key in LISTS:
+        if key in profile and (not isinstance(profile[key], list) or not all(isinstance(v, str) and v for v in profile[key])):
+            raise ValueError("некорректный список правил Happ")
+    for key in ("Geoipurl", "Geositeurl"):
+        value = profile.get(key, "")
+        if not isinstance(value, str):
+            raise ValueError("некорректный адрес геоданных")
+        if value:
+            url = urlsplit(value)
+            if url.scheme != "https" or not url.hostname or url.username or url.password:
+                raise ValueError("геоданные в профиле могут указывать только на HTTPS без учётных данных")
+
+def encode_profile(profile):
+    validate_profile(profile)
+    compact = json.dumps(profile, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    link = PREFIX + base64.b64encode(compact).decode("ascii")
+    if len(link) > 7600:
+        raise ValueError("профиль слишком большой для заголовка подписки (лимит 7600 байт)")
+    return link
+
+def happ_specific(rule):
+    conditions = rule.get("conditions")
+    if not isinstance(conditions, list) or len(conditions) != 1 or not isinstance(conditions[0], dict):
+        return False
+    cond = conditions[0]
+    return (str(cond.get("headerName", "")).lower() == "user-agent"
+            and cond.get("operator") == "STARTS_WITH"
+            and str(cond.get("value", "")).lower() == "happ/")
+
+def merge_header(mods, link):
+    headers = mods.get("headers")
+    if headers is None:
+        mods["headers"] = {"routing": link}
+    elif isinstance(headers, list):
+        if not all(isinstance(row, dict) and isinstance(row.get("key"), str) and isinstance(row.get("value"), str) for row in headers):
+            raise ValueError("некорректный формат массива заголовков GoWave")
+        mods["headers"] = [row for row in headers if row["key"].lower() != "routing"] + [{"key":"routing","value":link}]
+    elif isinstance(headers, dict):
+        mods["headers"] = {name:value for name,value in headers.items() if name.lower() != "routing"}
+        mods["headers"]["routing"] = link
+    else:
+        raise ValueError("неизвестный формат заголовков GoWave")
+
+def prepare_rules(settings, link):
+    response = settings.get("response", {})
+    old = response.get("responseRules")
+    uuid = response.get("uuid")
+    if not isinstance(uuid, str) or not uuid or not isinstance(old, dict) or old.get("version") != "1":
+        raise ValueError("не найдены стандартные настройки SRR GoWave")
+    body = copy.deepcopy(old)
+    rules = body.get("rules")
+    if not isinstance(rules, list) or not all(isinstance(row, dict) for row in rules):
+        raise ValueError("не найден список правил SRR")
+    fallback = next((i for i,row in enumerate(rules) if row.get("enabled") and row.get("conditions") == []), None)
+    if fallback is None or rules[fallback].get("responseType") not in {"XRAY_BASE64", "XRAY_JSON"}:
+        raise ValueError("не найден стандартный резервный ответ подписки")
+    names = [i for i,row in enumerate(rules) if row.get("name") == NAME]
+    matches = [i for i,row in enumerate(rules) if row.get("enabled") and happ_specific(row)]
+    if len(matches) > 1 or len(names) > 1 or (names and names != matches):
+        raise ValueError("правило Happ неоднозначно; SRR не изменены")
+    if matches:
+        i = matches[0]
+        if i >= fallback or rules[i].get("responseType") not in {"XRAY_BASE64", "XRAY_JSON"}:
+            raise ValueError("правило Happ не является активным ответом Xray")
+        row = rules[i]
+    else:
+        row = copy.deepcopy(rules[fallback])
+        row.update(name=NAME, description="GoWave Pro Happ subscription routing",
+                   operator="AND", conditions=[{"headerName":"user-agent","operator":"STARTS_WITH",
+                                                "value":"Happ/","caseSensitive":False}])
+        rules.insert(fallback, row)
+    mods = row.get("responseModifications")
+    if mods is None:
+        mods = row["responseModifications"] = {}
+    if not isinstance(mods, dict):
+        raise ValueError("неизвестный формат модификаций SRR")
+    merge_header(mods, link)
+    return {"uuid":uuid,"responseRules":body}, row["name"]
+
+def check_rule(settings, name, link):
+    for row in settings["response"]["responseRules"]["rules"]:
+        if row.get("name") != name or not row.get("enabled") or not happ_specific(row):
+            continue
+        headers = row.get("responseModifications", {}).get("headers", {})
+        if isinstance(headers, list):
+            headers = dict((item["key"], item["value"]) for item in headers)
+        if isinstance(headers, dict) and headers.get("routing") == link:
+            return
+    raise ValueError("GoWave не подтвердил заголовок routing")
+
+def main(argv):
+    action = argv[1]
+    if action == "profile":
+        mode = argv[2]
+        print(encode_profile(load_profile(Path(argv[3])) if mode == "custom" else make_profile(mode)))
+    elif action == "check":
+        link = encode_profile(load_profile(Path(argv[2])))
+        print(f"Профиль Happ подходит: заголовок routing занимает {len(link)} из 7600 байт.")
+    elif action == "prepare":
+        link = Path(argv[2]).read_text(encoding="ascii").strip()
+        body, name = prepare_rules(json.load(sys.stdin), link)
+        Path(argv[3]).write_text(name, encoding="utf-8")
+        print(json.dumps(body, separators=(",", ":"), ensure_ascii=False))
+    elif action == "verify":
+        link = Path(argv[2]).read_text(encoding="ascii").strip()
+        name = Path(argv[3]).read_text(encoding="utf-8")
+        check_rule(json.load(sys.stdin), name, link)
+    else:
+        raise ValueError("неизвестная операция маршрутизации")
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv)
+    except (OSError, ValueError, UnicodeError, KeyError, TypeError) as err:
+        print(f"Маршрутизация Happ: {err}", file=sys.stderr)
+        sys.exit(1)
+GW_HAPP_PROFILE
+}
+
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
@@ -654,7 +844,9 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --backup           Копия SQLite и конфигурации
   sudo bash gowave-pro.sh --verify-backup FILE  Проверка архива и .sha256
   sudo bash gowave-pro.sh --prepare-restore FILE  Извлечь проверенную копию отдельно
-  bash gowave-pro.sh --list-happ-profiles    Показать готовые профили
+  bash gowave-pro.sh --list-routing-profiles  Показать варианты Happ и Mihomo
+  bash gowave-pro.sh --list-happ-profiles    Показать готовые профили Happ
+  bash gowave-pro.sh --check-happ-profile FILE  Проверить локальный JSON или файл со ссылкой Happ
   bash gowave-pro.sh --help      Справка
 
 Для Debian 12 и Ubuntu 24.04. Нужны два DNS-имени этого VPS
@@ -665,6 +857,12 @@ HELP
 
 case "${1:-}" in
   -h|--help) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; usage; exit 0 ;;
+  --list-routing-profiles) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; list_routing_profiles; exit 0 ;;
+  --check-happ-profile)
+    [[ $# -eq 2 ]] || die 'Укажите файл экспорта Happ.'
+    command -v timeout >/dev/null && command -v python3 >/dev/null || die 'Нужны timeout и python3.'
+    timeout 5 python3 - check "$2" < <(emit_happ_helper) || die 'Профиль Happ не прошёл проверку.'
+    exit 0 ;;
   --list-happ-profiles) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; happ_catalog_list; exit 0 ;;
   --check) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; mode=check ;;
   --check-ip)
@@ -986,174 +1184,7 @@ tmp=$(mktemp -d -- /tmp/gowave-pro.XXXXXXXX)
 trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-(umask 077; cat >"$tmp/gw-happ-routing.py" <<'GW_HAPP_PROFILE'
-import base64
-import copy
-import json
-import re
-import sys
-from pathlib import Path
-from urllib.parse import urlsplit, unquote
-
-NAME = "GoWave Pro Happ Routing"
-PREFIX = "happ://routing/onadd/"
-LOCAL = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"]
-LISTS = ("DirectSites", "DirectIp", "ProxySites", "ProxyIp", "BlockSites", "BlockIp")
-
-def make_profile(mode):
-    if mode not in {"full", "lan", "ru"}:
-        raise ValueError("неизвестный пресет")
-    profile = {key: [] for key in LISTS}
-    profile.update(Name="GoWave Pro Routing", GlobalProxy="true", RemoteDns="", DomesticDns="",
-                   Geoipurl="", Geositeurl="", DnsHosts={}, DomainStrategy="AsIs", FakeDNS="false")
-    if mode in {"lan", "ru"}:
-        profile["DirectIp"] = list(LOCAL)
-    if mode == "ru":
-        profile["DirectSites"] = ["domain:ru", "domain:su", "domain:xn--p1ai"]
-    return profile
-
-def unique_object(items):
-    result = {}
-    for key, value in items:
-        if key in result:
-            raise ValueError("в JSON повторяются имена полей")
-        result[key] = value
-    return result
-
-def load_profile(path):
-    if not path.is_file() or path.stat().st_size > 65536:
-        raise ValueError("нужен локальный файл Happ JSON или deeplink не больше 64 КиБ")
-    text = path.read_text(encoding="utf-8-sig").strip()
-    if text.startswith("happ://routing/"):
-        match = re.fullmatch(r"happ://routing/(?:add|onadd)/([^\s]+)", text)
-        if not match:
-            raise ValueError("неизвестный формат ссылки Happ")
-        data = unquote(match[1])
-        text = base64.b64decode(data + "=" * (-len(data) % 4), altchars=b"-_", validate=True).decode("utf-8")
-    return json.loads(text, object_pairs_hook=unique_object)
-
-def validate_profile(profile):
-    if not isinstance(profile, dict) or not isinstance(profile.get("Name"), str) or not 1 <= len(profile["Name"].strip()) <= 100:
-        raise ValueError("профиль Happ должен содержать Name")
-    if profile.get("GlobalProxy") not in ("true", "false", True, False):
-        raise ValueError("профиль Happ должен содержать GlobalProxy")
-    if not any(key in profile for key in LISTS):
-        raise ValueError("не найдено полей маршрутизации Happ")
-    for key in LISTS:
-        if key in profile and (not isinstance(profile[key], list) or not all(isinstance(v, str) and v for v in profile[key])):
-            raise ValueError("некорректный список правил Happ")
-    for key in ("Geoipurl", "Geositeurl"):
-        value = profile.get(key, "")
-        if not isinstance(value, str):
-            raise ValueError("некорректный адрес геоданных")
-        if value:
-            url = urlsplit(value)
-            if url.scheme != "https" or not url.hostname or url.username or url.password:
-                raise ValueError("геоданные в профиле могут указывать только на HTTPS без учётных данных")
-
-def encode_profile(profile):
-    validate_profile(profile)
-    compact = json.dumps(profile, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
-    link = PREFIX + base64.b64encode(compact).decode("ascii")
-    if len(link) > 7600:
-        raise ValueError("профиль слишком большой для заголовка подписки (лимит 7600 байт)")
-    return link
-
-def happ_specific(rule):
-    conditions = rule.get("conditions")
-    if not isinstance(conditions, list) or len(conditions) != 1 or not isinstance(conditions[0], dict):
-        return False
-    cond = conditions[0]
-    return (str(cond.get("headerName", "")).lower() == "user-agent"
-            and cond.get("operator") == "STARTS_WITH"
-            and str(cond.get("value", "")).lower() == "happ/")
-
-def merge_header(mods, link):
-    headers = mods.get("headers")
-    if headers is None:
-        mods["headers"] = {"routing": link}
-    elif isinstance(headers, list):
-        if not all(isinstance(row, dict) and isinstance(row.get("key"), str) and isinstance(row.get("value"), str) for row in headers):
-            raise ValueError("некорректный формат массива заголовков GoWave")
-        mods["headers"] = [row for row in headers if row["key"].lower() != "routing"] + [{"key":"routing","value":link}]
-    elif isinstance(headers, dict):
-        mods["headers"] = {name:value for name,value in headers.items() if name.lower() != "routing"}
-        mods["headers"]["routing"] = link
-    else:
-        raise ValueError("неизвестный формат заголовков GoWave")
-
-def prepare_rules(settings, link):
-    response = settings.get("response", {})
-    old = response.get("responseRules")
-    uuid = response.get("uuid")
-    if not isinstance(uuid, str) or not uuid or not isinstance(old, dict) or old.get("version") != "1":
-        raise ValueError("не найдены стандартные настройки SRR GoWave")
-    body = copy.deepcopy(old)
-    rules = body.get("rules")
-    if not isinstance(rules, list) or not all(isinstance(row, dict) for row in rules):
-        raise ValueError("не найден список правил SRR")
-    fallback = next((i for i,row in enumerate(rules) if row.get("enabled") and row.get("conditions") == []), None)
-    if fallback is None or rules[fallback].get("responseType") not in {"XRAY_BASE64", "XRAY_JSON"}:
-        raise ValueError("не найден стандартный резервный ответ подписки")
-    names = [i for i,row in enumerate(rules) if row.get("name") == NAME]
-    matches = [i for i,row in enumerate(rules) if row.get("enabled") and happ_specific(row)]
-    if len(matches) > 1 or len(names) > 1 or (names and names != matches):
-        raise ValueError("правило Happ неоднозначно; SRR не изменены")
-    if matches:
-        i = matches[0]
-        if i >= fallback or rules[i].get("responseType") not in {"XRAY_BASE64", "XRAY_JSON"}:
-            raise ValueError("правило Happ не является активным ответом Xray")
-        row = rules[i]
-    else:
-        row = copy.deepcopy(rules[fallback])
-        row.update(name=NAME, description="GoWave Pro Happ subscription routing",
-                   operator="AND", conditions=[{"headerName":"user-agent","operator":"STARTS_WITH",
-                                                "value":"Happ/","caseSensitive":False}])
-        rules.insert(fallback, row)
-    mods = row.get("responseModifications")
-    if mods is None:
-        mods = row["responseModifications"] = {}
-    if not isinstance(mods, dict):
-        raise ValueError("неизвестный формат модификаций SRR")
-    merge_header(mods, link)
-    return {"uuid":uuid,"responseRules":body}, row["name"]
-
-def check_rule(settings, name, link):
-    for row in settings["response"]["responseRules"]["rules"]:
-        if row.get("name") != name or not row.get("enabled") or not happ_specific(row):
-            continue
-        headers = row.get("responseModifications", {}).get("headers", {})
-        if isinstance(headers, list):
-            headers = dict((item["key"], item["value"]) for item in headers)
-        if isinstance(headers, dict) and headers.get("routing") == link:
-            return
-    raise ValueError("GoWave не подтвердил заголовок routing")
-
-def main(argv):
-    action = argv[1]
-    if action == "profile":
-        mode = argv[2]
-        print(encode_profile(load_profile(Path(argv[3])) if mode == "custom" else make_profile(mode)))
-    elif action == "prepare":
-        link = Path(argv[2]).read_text(encoding="ascii").strip()
-        body, name = prepare_rules(json.load(sys.stdin), link)
-        Path(argv[3]).write_text(name, encoding="utf-8")
-        print(json.dumps(body, separators=(",", ":"), ensure_ascii=False))
-    elif action == "verify":
-        link = Path(argv[2]).read_text(encoding="ascii").strip()
-        name = Path(argv[3]).read_text(encoding="utf-8")
-        check_rule(json.load(sys.stdin), name, link)
-    else:
-        raise ValueError("неизвестная операция маршрутизации")
-
-if __name__ == "__main__":
-    try:
-        main(sys.argv)
-    except (OSError, ValueError, UnicodeError, KeyError, TypeError) as err:
-        print(f"Маршрутизация Happ: {err}", file=sys.stderr)
-        sys.exit(1)
-GW_HAPP_PROFILE
-)
+(umask 077; emit_happ_helper >"$tmp/gw-happ-routing.py")
 select_install_profiles
 select_mihomo_template
 mihomo_selected=no

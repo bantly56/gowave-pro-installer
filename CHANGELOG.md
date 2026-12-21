@@ -4,6 +4,12 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Предпросмотр маршрутизации / Routing preview
+
+- **Что добавлено / Added:** общий список Happ и Mihomo, офлайн-проверка локального экспорта Happ и вывод размера заголовка без раскрытия его содержимого. / Combined catalog and offline Happ export validation with redacted header-size reporting.
+- **Как работает / How it works:** команда и установщик используют один валидатор; каталог показывает те же меню, что мастер. / The CLI and installer share a validator, and the catalog reuses the wizard menus.
+- **Проверено / Verified:** офлайн-тесты списка, валидных JSON/deeplink, ошибочных и слишком больших профилей. Панель не запускалась. / Offline catalog and export fixtures, including invalid and oversized inputs; no panel deployment.
+
 ## 2026-12-21 · Проверка IP через Cheburcheck / Cheburcheck IP lookup
 
 - **Что добавлено / Added:** `--check-ip` и необязательная проверка публичного IPv4/IPv6 в мастере. / Standalone IP blocklist lookup and opt-in installer prompt for public IPv4/IPv6.

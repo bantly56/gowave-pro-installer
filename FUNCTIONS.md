@@ -10,6 +10,8 @@
 | --- | --- |
 | `--help` | Показывает справку, ничего не меняет. / Displays help without changing the host. |
 | `--check` | Проверяет систему, зависимости и свободные локальные порты; не устанавливает пакеты и не проверяет DNS. / Checks system, dependencies and local listeners without installing anything or checking DNS. |
+| `--list-routing-profiles` | Показывает все варианты Happ и Mihomo в порядке мастера. / Lists all Happ and Mihomo choices in wizard order. |
+| `--check-happ-profile FILE` | Проверяет локальный JSON или deeplink Happ без установки и печатает только размер заголовка. / Validates a local Happ export offline and prints only its header size. |
 | `--list-happ-profiles` | Показывает каталог без скачивания и установки. / Lists the named profiles without downloading or installing anything. |
 | `--check-dns PANEL SUB VPS_IP [VPS_IP_2]` | Сверяет DNS обоих доменов с указанными адресами. Не подтверждает доступность портов извне. / Matches both names against the supplied IPv4/IPv6 addresses, without testing external reachability. |
 | `--check-ip VPS_IP [VPS_IP_2]` | Сверяет один или два IP со списками Cheburcheck. Без установки и без root. / Looks up one or two IPs with Cheburcheck; does not install anything or need root. |
@@ -115,5 +117,8 @@
 
 | Функция | Назначение / Purpose |
 | --- | --- |
+| `happ_mode_list()`, `mihomo_template_list()` | Формируют меню для мастера и общей команды каталога. / Render the same menus for the wizard and combined catalog. |
+| `list_routing_profiles()` | Объединяет меню Happ, именованный каталог Happ и меню Mihomo. / Combines the Happ modes, Happ catalog and Mihomo choices. |
+| `emit_happ_helper()` | Возвращает общий валидатор Happ для установки и предварительной проверки. / Provides the shared Happ validator for installation and dry validation. |
 | `select_mihomo_template()` | Показывает независимый выбор Mihomo, скачивает только выбранный YAML CatFeth по закреплённой ревизии и сверяет SHA-256. / Offers an independent Mihomo selection and verifies the selected pinned YAML. |
 | `gw_bind_mihomo_template()` | Создаёт или находит именованный шаблон Mihomo, записывает YAML, назначает шаблон активному правилу Mihomo и проверяет результат через API панели. / Saves a named template, binds it to the Mihomo response rule and reads it back through the panel API. |

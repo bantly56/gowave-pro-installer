@@ -55,7 +55,7 @@ The installer also offers the lookup after domain selection. It is off by defaul
 | Full VPN | No GoWave Pro exclusions for traffic handled by Happ. |
 | LAN direct | Private IPv4/IPv6 goes direct; everything else through the VPN. |
 | RU domains direct | `.ru`, `.su`, `.рф` domains and private addresses go direct; everything else uses the VPN. This is not IP geolocation. |
-| Custom profile | Choose a local Happ JSON export or a file containing a `happ://routing/add/…` or `happ://routing/onadd/…` link, such as the original KotFeth export if you have it. |
+| Custom profile | Choose a local Happ JSON export or a file containing a `happ://routing/add/…` or `happ://routing/onadd/…` link. |
 | Ready-made profiles | Choose **6** in the installer to download a named profile automatically. |
 
 **Happ catalog**
@@ -71,9 +71,16 @@ The installer also offers the lookup after domain selection. It is off by defaul
 
 List profiles without installing: `bash gowave-pro.sh --list-happ-profiles`. The installer fetches **only the selected JSON**, verifies its pinned SHA-256, and never executes it. The author's geodata URLs and DNS settings remain part of the Happ client profile. Offline tests do not verify client behavior or geodata availability.
 
-No verified public **KotFeth** export was found, so no unrelated profile uses that name. If you have the original export, use **Custom profile**.
-
 Only Happ gets these presets via the `routing` header on the ordinary personal subscription URL. Do not append a forced client-format suffix such as `/xray-json`. Refresh the subscription and reconnect. The Happ selection does not change server-side Xray routing or other clients’ templates. Use a trusted export, because clients receive its DNS and geodata settings. The encoded header is limited to 7,600 bytes; invalid profiles are not applied.
+
+### Preview routing without installing
+
+```bash
+bash gowave-pro.sh --list-routing-profiles
+bash gowave-pro.sh --check-happ-profile ./happ.json
+```
+
+The first command lists the Happ and Mihomo choices in wizard order. The second runs the installer's validator against a local Happ JSON or deeplink file and reports the resulting header size. Neither command downloads profiles or contacts the panel. Validation does not verify external geodata availability or routing on a real device.
 
 ### Separate Mihomo choice
 
@@ -145,4 +152,4 @@ Do not delete the panel data if installation fails. Replacement does not migrate
 
 This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets GoWave **v1.5.0**. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Syntax and configuration generation are checked separately; a full VPS deployment and real client connections have not been verified. Start with a test server.
 
-Additional VPS nodes and KotFeth routing rules are not included. The latter requires the original export. Remove passwords, tokens and subscription URLs before sharing logs.
+Additional VPS nodes are not deployed. Remove passwords, tokens and subscription URLs before sharing logs.

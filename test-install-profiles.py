@@ -3,6 +3,7 @@
 import base64
 import copy
 import importlib.util
+import json
 import subprocess
 import tempfile
 from pathlib import Path
@@ -17,6 +18,17 @@ def heredoc(label):
 catalog = subprocess.check_output(["bash",str(root/"gowave-pro.sh"),"--list-happ-profiles"],text=True)
 assert len(catalog.splitlines()) == 6 and "RoscomVPN" in catalog and "PinRouting" in catalog and "Kemko" in catalog
 assert subprocess.run(["bash",str(root/"gowave-pro.sh"),"--list-happ-profiles","unexpected"],capture_output=True).returncode != 0
+
+def cli(*args):
+    return subprocess.run(["bash", str(root / "gowave-pro.sh"), *map(str, args)],
+                          text=True, capture_output=True, timeout=8)
+
+listing = cli("--list-routing-profiles")
+assert listing.returncode == 0 and catalog.rstrip() in listing.stdout
+assert "Весь трафик через VPN" in listing.stdout and "Каталог Happ (пункт 6)" in listing.stdout
+assert listing.stdout.count("CatFeth Quantum") == 3
+assert cli("--list-routing-profiles", "extra").returncode != 0
+assert cli("--check-happ-profile").returncode != 0
 
 with tempfile.TemporaryDirectory() as name:
     t = Path(name)
@@ -42,6 +54,24 @@ with tempfile.TemporaryDirectory() as name:
     file = t / "custom.happ"
     file.write_text(link, encoding="utf-8")
     assert mod.load_profile(file) == ru
+    json_file = t / "routings with spaces.json"
+    private_profile = {**ru, "Name": "PRIVATE_PROFILE_FIXTURE"}
+    json_file.write_text(json.dumps(private_profile), encoding="utf-8")
+    for profile_file, expected in ((file, link), (json_file, mod.encode_profile(private_profile))):
+        checked = cli("--check-happ-profile", profile_file)
+        assert checked.returncode == 0, checked.stderr
+        assert f"{len(expected)} из 7600" in checked.stdout
+        assert "PRIVATE_PROFILE_FIXTURE" not in checked.stdout + checked.stderr and "happ://" not in checked.stdout
+    for invalid in (
+        '{',
+        json.dumps({**ru, "GlobalProxy": 1}),
+        json.dumps({**ru, "DirectSites": ["x" * 5900]}),
+        json.dumps({**ru, "Geositeurl": "http://example.test/geosite.dat"}),
+    ):
+        json_file.write_text(invalid, encoding="utf-8")
+        checked = cli("--check-happ-profile", json_file)
+        assert checked.returncode != 0 and not checked.stdout, checked
+    assert cli("--check-happ-profile", t / "nonexistent.json").returncode != 0
     bad_file = t / "bad.happ"
     bad_file.write_text('{"Name":"x","Name":"y","GlobalProxy":"true","DirectIp":[]}')
     try:
