@@ -77,6 +77,10 @@
 | `status_record()` | Записывает название и результат проверки, скрывает её сырой вывод. / Records check ID and outcome while suppressing raw output. |
 | `status_listener()` | Проверяет TCP-прослушивание, для внутренних портов требует IPv4 loopback. / Checks TCP listeners and requires IPv4 loopback for internal ports. |
 | `status_https()` | Проверяет локальный HTTPS API панели или CORS-ответ страницы подписок. / Probes local HTTPS panel health or the subscription page's CORS response. |
+| `status_node_firewall()` | Проверяет активное правило nftables для порта 2222, не выводя конфигурацию. / Checks the active nftables guard for port 2222 without exposing the configuration. |
+| `runtime_app_port()` | Читает и проверяет порт панели без исполнения файла окружения. / Reads and validates the panel port without sourcing the environment file. |
+| `fetch_verified_bootstrap()` | Скачивает только по HTTPS, сверяет закреплённый хеш и проверяет синтаксис. / Downloads over HTTPS and verifies both the pinned digest and shell syntax. |
+| `prepare_verified_bootstraps()` | Готовит проверенный установщик ноды и, если нужен, Docker до остановки сервисов. / Prepares verified node and optional Docker bootstraps before stopping services. |
 | `status_renew_timer()` | Считает проверку успешной, если активен один из таймеров Certbot. / Accepts either active systemd renewal timer. |
 | `status_report()` | Собирает локальные проверки в текст или JSON; ненулевой выход при сбое. / Emits a text or JSON report and exits nonzero on failures. |
 | `backup_tool()` | Запускает создание или проверку архива с ограничением времени. / Dispatches timed backup creation or validation. |

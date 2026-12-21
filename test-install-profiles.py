@@ -203,14 +203,38 @@ check_dns_plan() {
     result = subprocess.run(["python3",str(render),str(fixture),"light"],capture_output=True)
     assert result.returncode != 0, "renderer accepted a moved API anchor"
     preview = '# Панель:   https://$DOMAIN$PANEL_BASE_PATH\n'
-    fixture.write_text(preview + 'cat <<EOF\nDB_DRIVER=sqlite\nDATABASE_URL=gowave.db\nPANEL_DOMAIN=panel.test\nEOF\n',encoding="utf-8")
+    anchors = r''' : <<'FIXED_ANCHORS'
+    server_name $names;
+    info "$(t 'Устанавливаю Docker (get.docker.com)' 'Installing Docker (get.docker.com)')"
+    run systemctl enable --now docker
+    if ! curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 -o "$installer" "$NODE_INSTALL_URL"; then
+    if ! SECRET_KEY="$secret" NODE_PORT="$port" sh "$installer"; then
+FIXED_ANCHORS
+'''
+    fixture.write_text(preview + anchors + 'cat <<EOF\nDB_DRIVER=sqlite\nDATABASE_URL=gowave.db\nPANEL_DOMAIN=panel.test\nEOF\n',encoding="utf-8")
     subprocess.run(["python3",str(render),str(fixture),"light"],check=True)
     output = subprocess.check_output(["bash",str(fixture)],text=True)
     for line in ("DB_DRIVER=sqlite","DATABASE_URL=gowave.db","PANEL_DOMAIN=panel.test","JOB_WORKERS=2",
                  "NODE_STATS_POLL_INTERVAL=30s","SUB_USER_CACHE_SIZE=512"):
         assert output.splitlines().count(line)==1
 
-    assert "https://$DOMAIN$PANEL_BASE_PATH" not in fixture.read_text()
+    base_patch = fixture.read_text()
+    assert "https://$DOMAIN$PANEL_BASE_PATH" not in base_patch
+    assert "access_log off;" in base_patch and "GOWAVE_NODE_VERSION=v1.1.7" in base_patch
+    assert "get.docker.com" not in base_patch and "GW_PRO_DOCKER_BOOTSTRAP" in base_patch
+    downloader = script[script.index("fetch_verified_bootstrap() {"):script.index("check_resolute_packages() {")]
+    payload = t / "bootstrap"
+    payload.write_text("#!/bin/sh\nprintf success\n")
+    import hashlib
+    digest = hashlib.sha256(payload.read_bytes()).hexdigest()
+    stub = "die(){ exit 1; }; curl(){ while (( $# )); do if [[ $1 == -o ]]; then cp -- \"$PAYLOAD\" \"$2\"; return; fi; shift; done; return 2; };\n"
+    entry = stub + downloader + 'fetch_verified_bootstrap https://example.invalid "$1" "$2"'
+    for checksum, rc in ((digest, 0), ("0"*64, 1)):
+        proc = subprocess.run(["bash","-c",entry,"_",checksum,str(t/"dl")],capture_output=True,
+                              env={**os.environ,"PAYLOAD":str(payload)},timeout=5)
+        assert proc.returncode == rc, proc
+    assert "access_log off;" in heredoc("GW_PY")
+    assert '"192.168.0.0/16"' in heredoc("GW_PY")
 
     def controlling_tty(slave):
         os.setsid()
@@ -277,7 +301,7 @@ print_install_receipt panel.example.org /random-path/ sub.example.org "$receipt_
 
     # Exercise the actual cover-stage replacement with an upstream-shaped stub.
     cover_patch = heredoc("GW_PY")
-    cover_patch = cover_patch[:cover_patch.index("# Avoid the upstream generic")]
+    cover_patch = cover_patch[:cover_patch.index("# User subscription URLs")]
     cover_src = t / "cover-input.sh"
     cover_src.write_text("""COVER_REV=4440c13ec6aaafc8e5528cdeb153f652f69f5380
 extended_stage_site() (

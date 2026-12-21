@@ -151,6 +151,14 @@ GitHub Actions checks installer syntax, routing, diagnostics, backups and IP loo
 
 Do not delete the panel data if installation fails. Replacement does not migrate data. If it fails after stopping the old panel, keep the backup directory and restore the VPS snapshot for a full rollback. Replacement has not been tested on a live VPS.
 
+## Security notes
+
+- Fresh installations check the pinned Docker and node bootstrap scripts against checksums before running them. The GoWave node release is pinned to `v1.1.7`; review dependency updates separately.
+- GoWave-managed Nginx hosts do not write HTTP access logs. Older records, error logs and logs at the hosting provider or other proxies are not changed. Treat personal subscription links as credentials; rotate any links you shared or exposed.
+- Newly generated VPN profiles block access to private, loopback and link-local networks from the VPN. This does not change client routing profiles or edit policy on existing servers.
+- `bash gowave-pro.sh --status --json` is read-only. It checks the loopback bindings and the node's management-port firewall without printing addresses or secrets. It does not test availability from the internet.
+- Backups are **not encrypted**. Keep the archive and checksum private. The checksum detects corruption, not provenance; only restore a copy from a trusted source.
+
 ## Status and limitations
 
 This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets GoWave **v1.5.0**. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Syntax and configuration generation are checked separately; a full VPS deployment and real client connections have not been verified. Start with a test server.

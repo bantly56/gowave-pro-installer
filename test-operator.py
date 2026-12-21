@@ -47,6 +47,11 @@ with tempfile.TemporaryDirectory(prefix="gowave-fixture-") as directory:
     assert package.stat().st_mode & 0o777 == 0o600
     assert package.parent.stat().st_mode & 0o777 == 0o700
     execute([sys.executable, str(runner), "verify", str(package)])
+    tight = fixture / "low-disk.py"
+    tight.write_text(body.replace("DISK_RESERVE = 128 * 1024**2", "DISK_RESERVE = 2 ** 60"))
+    execute([sys.executable, str(tight), "verify", str(package)], ok=False)
+    execute([sys.executable, str(tight), "prepare", str(package)], ok=False)
+    assert not list(package.parent.glob("restore-*"))
     public = execute([sys.executable, str(runner), "prepare", str(package)])
     assert "fixture-secret" not in public
     prepared = next(package.parent.glob("restore-*"))
@@ -82,6 +87,11 @@ with tempfile.TemporaryDirectory(prefix="gowave-fixture-") as directory:
     status.write_text(r"""set -euo pipefail
 """ + funcs + r"""
 runtime_domain(){ if [[ $1 == PANEL_DOMAIN ]]; then echo panel.fixture.example; else echo sub.fixture.example; fi; }
+runtime_app_port(){ echo 3000; }
+nft(){
+ if [[ ${FAIL_NFT:-} == yes ]]; then printf '%s' '{"nftables":[]}'; return; fi
+ printf '%s' '{"nftables":[{"chain":{"hook":"input","type":"filter"}},{"rule":{"expr":[{"match":{"op":"!=","left":{"meta":{"key":"iifname"}},"right":"lo"}},{"match":{"op":"==","left":{"payload":{"protocol":"tcp","field":"dport"}},"right":2222}},{"counter":{"packets":1,"bytes":42}},{"drop":null}]}}]}'
+}
 systemctl(){ [[ $* != *failed-fixture* ]]; }
 nginx(){ return 0; }
 ss(){
@@ -103,5 +113,10 @@ status_report json
     assert all(value == "ok" for value in json.loads(status_pass)["checks"].values())
     status_fail = execute(["bash", str(status)], ok=False, env=dict(os.environ, FAIL_PORT="18502"))
     assert json.loads(status_fail)["checks"]["loopback-tcp18502"] == "failed"
+
+    no_fw = execute(["bash", str(status)], ok=False, env=dict(os.environ, FAIL_NFT="yes"))
+    assert json.loads(no_fw)["checks"]["node-management-firewall"] == "failed"
+    no_bind = execute(["bash", str(status)], ok=False, env=dict(os.environ, FAIL_PORT="3000"))
+    assert json.loads(no_bind)["checks"]["panel-loopback"] == "failed"
 
 print("PASS: live-WAL SQLite fixture, backup permissions, isolated restore staging, checksum mismatch, unsafe archive and redacted status.")

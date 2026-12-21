@@ -4,6 +4,12 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Усиление защиты / Installer hardening
+
+- **Что изменилось / Changed:** закреплены установщики Docker и ноды; виртуальные хосты GoWave не пишут журнал доступа; новый профиль блокирует приватные сети. / Pins both bootstraps, disables GoWave vhost access logs and blocks private networks in new profiles.
+- **Диагностика / Diagnostics:** `--status` проверяет loopback панели и Nginx и активное правило защиты порта ноды; распаковка резервной копии проверяет запас диска. / Checks panel and Nginx loopback bindings and the active node firewall; adds free-space checks during archive handling.
+- **Проверено / Verified:** офлайн-проверки хешей, генерации конфигурации, диагностики и восстановления. Действующие VPS не меняются при скачивании. / Offline verification of digests, config rendering, diagnostics and restore; download does not modify existing hosts.
+
 ## 2026-12-21 · Сайт GoWave Pro / GoWave Pro landing page
 
 - **Что изменилось / Changed:** оригинальная статическая страница GoWave Pro и одноимённая строка в мастере вместо внешнего генератора сайта. / Adds a first-party static GoWave Pro page and installer phase message, replacing the external site generator.

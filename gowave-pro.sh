@@ -272,6 +272,32 @@ status_listener() {
     END {exit (bad || !NR)}' <<<"$sockets"
 }
 
+status_node_firewall() {
+  set -o pipefail
+  nft -j list chain inet gowave_node_local input 2>/dev/null | python3 -c '
+import json, sys
+try:
+    objects = json.load(sys.stdin)["nftables"]
+    chain = any(row.get("chain", {}).get("hook") == "input"
+                and row["chain"].get("type") == "filter" for row in objects)
+    rules = [row["rule"]["expr"] for row in objects if "rule" in row]
+    interface = {"match": {"op": "!=", "left": {"meta": {"key": "iifname"}}, "right": "lo"}}
+    port = {"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": 2222}}
+    drop = {"drop": None}
+    sys.exit(0 if chain and rules and [x for x in rules[0] if "counter" not in x] == [interface, port, drop] else 1)
+except (KeyError, TypeError, ValueError):
+    sys.exit(1)
+'
+}
+
+runtime_app_port() {
+  local value
+  [[ -f /opt/gowave/.env && ! -L /opt/gowave/.env ]] || return 1
+  value=$(awk 'index($0,"APP_PORT=")==1 {print substr($0,10); exit}' /opt/gowave/.env)
+  [[ $value =~ ^[0-9]{1,5}$ ]] && (( 10#$value >= 1 && 10#$value <= 65535 )) || return 1
+  printf '%d\n' "$((10#$value))"
+}
+
 status_https() {
   local host=$1 role=$2 response
   [[ -n $host ]] || return 1
@@ -292,7 +318,7 @@ status_renew_timer() {
 }
 
 status_report() {
-  local format=$1 panel sub port
+  local format=$1 panel sub port app_port
   (( EUID == 0 )) || die 'Для полной диагностики запустите --status с sudo.'
   command -v python3 >/dev/null || die 'Не найдена команда python3.'
   panel=$(runtime_domain PANEL_DOMAIN) || panel=''
@@ -306,7 +332,10 @@ status_report() {
   status_record renew-timer status_renew_timer
   status_record public-tcp80 status_listener 80 any
   status_record public-tcp443 status_listener 443 any
-  for port in 18443 18501 18502 18503; do
+  status_record node-management-firewall status_node_firewall
+  app_port=$(runtime_app_port) || app_port=''
+  status_record panel-loopback status_listener "${app_port:-0}" loopback
+  for port in 8443 18443 18501 18502 18503; do
     status_record "loopback-tcp$port" status_listener "$port" loopback
   done
   status_record panel-https status_https "$panel" panel
@@ -353,6 +382,11 @@ FILES = {
     "gowave-node.service": "/etc/systemd/system/gowave-node.service",
 }
 LIMIT = 2 * 1024**3
+DISK_RESERVE = 128 * 1024**2
+
+def require_disk(path, needed):
+    if shutil.disk_usage(path).free < needed + DISK_RESERVE:
+        raise ValueError("недостаточно свободного места для проверки или восстановления копии")
 
 def plain_file(path):
     return not path.is_symlink() and path.is_file() and path.resolve() == path.absolute()
@@ -396,6 +430,7 @@ def verify_bundle(path, expected=None):
                         if entry.name == "manifest.json":
                             meta = json.load(handle)
                         else:
+                            require_disk(db_path.parent, entry.size)
                             with db_path.open("xb") as target:
                                 shutil.copyfileobj(handle, target, 1024**2)
         if not isinstance(meta, dict) or meta.get("format") != 1 or meta.get("files") != sorted(seen - {"manifest.json"}):
@@ -425,6 +460,7 @@ def prepare_restore(path):
     with tempfile.TemporaryDirectory(prefix=".restore-", dir=ROOT) as directory:
         stage = Path(directory)
         frozen = stage / "verified.tar.gz"
+        require_disk(stage, path.stat().st_size)
         shutil.copyfile(path, frozen)
         verify_bundle(frozen, expected)
         output = stage / "files"
@@ -436,8 +472,10 @@ def prepare_restore(path):
                 handle = archive.extractfile(entry)
                 if handle is None:
                     raise ValueError("архив неполон")
-                with handle, (output / entry.name).open("xb") as target:
-                    shutil.copyfileobj(handle, target, 1024**2)
+                with handle:
+                    require_disk(output, entry.size)
+                    with (output / entry.name).open("xb") as target:
+                        shutil.copyfileobj(handle, target, 1024**2)
         final = ROOT / ("restore-" + secrets.token_hex(8))
         os.rename(output, final)
     print(f"Файлы для восстановления: {final}. Действующая установка не изменена.")
@@ -902,6 +940,28 @@ supports_install_os() {
   esac
 }
 
+fetch_verified_bootstrap() {
+  local url=$1 digest=$2 out=$3
+  curl -q --proto '=https' --proto-redir '=https' -fLsS \
+    --connect-timeout 15 --max-time 120 --retry 2 -o "$out" "$url" &&
+    printf '%s  %s\n' "$digest" "$out" | sha256sum --check --status &&
+    sh -n "$out" || die "Не удалось получить или проверить закреплённый установщик: ${out##*/}."
+}
+
+prepare_verified_bootstraps() {
+  GW_PRO_NODE_BOOTSTRAP=$tmp/gowave-node-bootstrap.sh
+  fetch_verified_bootstrap \
+    'https://raw.githubusercontent.com/aaaSaZaN/gowave-node/0a51760c177e5b80dd0f04393294947925b9d42c/install.sh' \
+    '105fc519dddcde0a063a4e937e3e6706fbc34cd9a746c5b805ed8b8c209103bd' "$GW_PRO_NODE_BOOTSTRAP"
+  GW_PRO_DOCKER_BOOTSTRAP=$tmp/docker-bootstrap.sh
+  if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
+    fetch_verified_bootstrap \
+      'https://raw.githubusercontent.com/docker/docker-install/8ad27bd3ac871feabe62f1d926c4067800c1732f/install.sh' \
+      '77f623a9f23857ebc45a50e37696fc406e3a60bda4ef17399444f792ecf8895d' "$GW_PRO_DOCKER_BOOTSTRAP"
+  fi
+  export GW_PRO_NODE_BOOTSTRAP GW_PRO_DOCKER_BOOTSTRAP
+}
+
 check_resolute_packages() {
   [[ "${ID:-}:${VERSION_ID:-}" == ubuntu:26.04 ]] || return 0
   phase_print 'Ubuntu 26.04: проверяю пакеты перед установкой.'
@@ -1359,6 +1419,12 @@ GW_PRO_COVER
 
 patch_cover_site()
 
+# User subscription URLs can carry credentials; avoid access logging for these hosts.
+replace('    server_name $site_domain;\n', '    server_name $site_domain;\n    access_log off;\n')
+private_ip_list = '["127.0.0.0/8", "::1/128", "169.254.0.0/16", "fe80::/10"]'
+replace(private_ip_list, '["127.0.0.0/8", "::1/128", "169.254.0.0/16", "fe80::/10", '
+        '"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "100.64.0.0/10"]')
+
 # Avoid the upstream generic web-registration message in this automated mode.
 replace("\n    print_done\n    extended_summary\n", "\n")
 credential_line = next(line for line in src.splitlines() if
@@ -1570,10 +1636,28 @@ if sys.argv[2] == "light":
         raise SystemExit("Unexpected GoWave .env template; refusing to run")
     settings = "JOB_WORKERS=2\nNODE_STATS_POLL_INTERVAL=30s\nSUB_USER_CACHE_SIZE=512\n"
     code = code.replace(anchor, anchor + settings)
+def harden_anchor(old, new):
+    if code.count(old) != 1:
+        raise SystemExit(f"Unexpected base installer layout: {old[:70]!r}")
+    return code.replace(old, new)
+
+code = harden_anchor('    server_name $names;\n', '    server_name $names;\n    access_log off;\n')
+docker_start = code.index('    info "$(t \'Устанавливаю Docker (get.docker.com)')
+docker_end = code.index('    run systemctl enable --now docker', docker_start)
+code = harden_anchor(code[docker_start:docker_end], '''    info "$(t 'Устанавливаю Docker из проверенного установщика' 'Installing Docker from the verified installer')"
+    [ -s "${GW_PRO_DOCKER_BOOTSTRAP:?}" ] || die 'Не найден проверенный установщик Docker.'
+    run env LOAD_SCRIPT_COMMIT_SHA=8ad27bd3ac871feabe62f1d926c4067800c1732f sh "$GW_PRO_DOCKER_BOOTSTRAP"
+''')
+code = harden_anchor('    if ! curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 -o "$installer" "$NODE_INSTALL_URL"; then',
+                     '    if ! cp -- "${GW_PRO_NODE_BOOTSTRAP:?}" "$installer"; then')
+code = harden_anchor('    if ! SECRET_KEY="$secret" NODE_PORT="$port" sh "$installer"; then',
+                     '    if ! SECRET_KEY="$secret" NODE_PORT="$port" GOWAVE_NODE_VERSION=v1.1.7 sh "$installer"; then')
 installer.write_text(code, encoding="utf-8")
 GW_RESOURCE_PROFILE
 bash -n "$tmp/install.sh"
 open_install_receipt
+phase_print 'Проверяю закреплённые установщики Docker и ноды.'
+prepare_verified_bootstraps
 
 # Run package resolution before stopping any existing services.
 check_resolute_packages
