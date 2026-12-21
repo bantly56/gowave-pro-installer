@@ -14,7 +14,7 @@
 ## Quick start
 
 1. Prepare a clean **Debian 12** or **Ubuntu 24.04** VPS with Bash, curl, Python 3 and systemd. Make TCP ports **80** and **443** reachable from the internet.
-2. Point two hostnames, such as `panel.example.com` and `sub.example.com`, to the VPS. Disable CDN proxying on both. Remove stale AAAA records if IPv6 is not configured.
+2. Prepare two hostnames or choose automatic names at installation. For your own names, point A/AAAA to the VPS, disable CDN proxying and remove stale AAAA records.
 3. In an interactive SSH terminal, run the two commands **one at a time**. The first downloads the [installer from GitHub](gowave-pro.sh); the second runs it:
 
 ```bash
@@ -22,9 +22,25 @@ curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main
 sudo bash gowave-pro.sh
 ```
 
-Run the second command only after the download succeeds. To check the VPS without installing anything, use `bash gowave-pro.sh --check`. When the installer prompts you, type `yes` and enter the two hostnames without `https://`. The installer creates an admin automatically and displays the credentials once. Save them in a password manager and use the exact panel URL printed at the end.
+Run the second command only after the download succeeds. To check the VPS without installing anything, use `bash gowave-pro.sh --check`. Choose the hostnames, confirm installation, then select the resource and routing profiles. Enter your own hostnames without `https://`. The installer creates an admin automatically and displays the credentials once. Save them in a password manager and use the exact panel URL printed at the end.
 
 If you connect as `root` and `sudo` is not installed, omit `sudo` from the second command.
+
+## Installation choices
+
+**Domains.** Enter your own two names or generate two random [sslip.io](https://sslip.io/) names from the public VPS IPv4 address. The latter requires no registration or manual DNS records. The script checks that both names resolve to that IPv4 address. The names contain the public IP and depend on third-party DNS and Let's Encrypt rate limits; use your own domain for long-term service. The current [3x-ui-pro](https://github.com/mozaroc/3x-ui-pro/blob/main/x-ui-latest.sh) script asks for names; automatic names are implemented independently here.
+
+**Panel resources.** The default lightweight profile uses 2 background workers instead of 12, polls the node every 30 seconds instead of 15, and caps the subscription user cache at 512 instead of 10,000. It reduces background work and bounds cache size; bulk jobs may take longer and statistics may lag. The standard profile leaves GoWave defaults unchanged. Subscriptions and all four transports remain enabled. Live CPU/RAM savings have not been measured.
+
+| Routing choice | What Happ receives |
+| --- | --- |
+| Standard | Leaves the subscription rules unchanged. |
+| Full VPN | No GoWave Pro exclusions for traffic handled by Happ. |
+| LAN direct | Private IPv4/IPv6 goes direct; everything else through the VPN. |
+| RU domains direct | `.ru`, `.su`, `.рф` domains and private addresses go direct; everything else uses the VPN. This is not IP geolocation. |
+| Custom profile | Choose a local Happ JSON export or a file containing a `happ://routing/add/…` or `happ://routing/onadd/…` link, such as the original KotFeth export if you have it. |
+
+Only Happ gets the preset via the `routing` header on the ordinary personal subscription URL. Do not append a forced client-format suffix such as `/xray-json`. Refresh the subscription and reconnect. Server-side Xray routing and Mihomo, sing-box, Clash and Stash templates are not changed. Use a trusted export, because clients receive its DNS and geodata settings. The encoded header is limited to 7,600 bytes; invalid profiles are not applied.
 
 ## Clean replacement of an existing panel
 
@@ -37,7 +53,7 @@ sudo bash gowave-pro.sh --replace-panels
 
 For a read-only preview, run `sudo bash gowave-pro.sh --check-replace` separately. To confirm replacement, type `REPLACE VPN PANELS`. The script keeps previous files under `/root/gowave-replaced.*`, stops recognized services and containers, then starts a new GoWave installation with an empty database and a new admin. Users, VPN credentials and subscriptions are not migrated. Docker volumes and existing TLS certificates are not deleted; old containers are kept stopped. Replacement stops if the web server configuration is not recognized or Caddy/Apache is present.
 
-Before stopping the old panel, the script asks for both hostnames and the public VPS IP. If the VPS has both A and AAAA records, enter both IP addresses separated by a space. Both hostnames must resolve exclusively to the listed addresses. Run the same read-only DNS check separately with:
+Before stopping the old panel, the script checks DNS: it asks for both of your own hostnames and the public VPS IP, or just a public IPv4 when generating sslip.io names. If the VPS has both A and AAAA records, enter both IP addresses separated by a space. Both hostnames must resolve exclusively to the listed addresses. Run the same read-only DNS check separately with:
 
 ```bash
 bash gowave-pro.sh --check-dns panel.example.com sub.example.com YOUR_VPS_IP
@@ -66,7 +82,7 @@ sudo bash gowave-pro.sh --prepare-restore /var/backups/gowave-pro/ARCHIVE_NAME.t
 - **Backup** takes a consistent SQLite snapshot without stopping the panel and includes available deployment configuration. The archive and its sibling `.sha256` are under `/var/backups/gowave-pro` and are root-only. The backup **may contain secrets**; keep it private and do not attach it to bug reports.
 - **Verification** checks the digest, archive contents and SQLite database. It neither installs nor restores anything. Use `--prepare-restore` to unpack verified copies into a private `restore-*` directory without overwriting live files. This is not a full VPS image: TLS private keys, Docker volumes and remote nodes are excluded.
 
-Developer smoke tests: `python3 test-operator.py`. They run offline without installing GoWave or touching a VPS.
+Developer smoke tests: `python3 test-operator.py` and `python3 test-install-profiles.py`. They run offline without installing GoWave or touching a VPS.
 
 ## Troubleshooting
 

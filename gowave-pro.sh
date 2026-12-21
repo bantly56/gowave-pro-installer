@@ -387,6 +387,103 @@ except (OSError, ValueError, tarfile.TarError, sqlite3.Error) as err:
 GOWAVE_BACKUP
 }
 
+make_free_domains() {
+  python3 - "$1" <<'GW_FREE_DOMAINS'
+import ipaddress
+import secrets
+import sys
+try:
+    ip = ipaddress.IPv4Address(sys.argv[1])
+    if not ip.is_global or ip.is_multicast:
+        raise ValueError("нужен публичный IPv4")
+except ValueError as exc:
+    print(f"Автодомены: {exc}", file=sys.stderr)
+    sys.exit(1)
+tail = f"{secrets.token_hex(4)}-{str(ip).replace('.', '-')}.sslip.io"
+print(f"panel-{tail} sub-{tail}")
+GW_FREE_DOMAINS
+}
+
+select_install_domains() {
+  local selection public_ip generated
+  GW_PRO_DOMAIN_PRESET=no
+  printf '%s\n' 'Домены панели и подписок:' \
+    '  1. Свои два домена (по умолчанию).' \
+    '  2. Бесплатные автоматические имена sslip.io по публичному IPv4.'
+  read -r -p 'Выберите 1 или 2 [1]: ' selection || die 'Не удалось прочитать вариант доменов.'
+  case "${selection:-1}" in
+    1)
+      if [[ $mode == replace ]]; then
+        read -r -p 'Домен панели и ноды: ' GW_PRO_PANEL || die 'Домен не введён.'
+        read -r -p 'Домен подписок: ' GW_PRO_SUB || die 'Домен не введён.'
+        read -r -p 'Публичный IP VPS (если есть A и AAAA, два адреса через пробел): ' -a gw_ips ||
+          die 'IP VPS не введён.'
+        [[ ${#gw_ips[@]} -ge 1 && ${#gw_ips[@]} -le 2 ]] || die 'Укажите один или два IP VPS.'
+        GW_PRO_PANEL=${GW_PRO_PANEL,,}
+        GW_PRO_PANEL=${GW_PRO_PANEL%.}
+        GW_PRO_SUB=${GW_PRO_SUB,,}
+        GW_PRO_SUB=${GW_PRO_SUB%.}
+        [[ $GW_PRO_PANEL != *. && $GW_PRO_SUB != *. ]] || die 'Лишняя точка в имени домена.'
+        GW_PRO_DOMAIN_PRESET=yes
+      fi ;;
+    2)
+      printf '%s\n' 'Имена содержат публичный IPv4, зависят от sslip.io и лимитов Let’s Encrypt.'
+      read -r -p 'Публичный IPv4 этого VPS: ' public_ip || die 'IP VPS не введён.'
+      generated=$(make_free_domains "$public_ip") || die 'Не удалось создать имена.'
+      read -r GW_PRO_PANEL GW_PRO_SUB <<<"$generated"
+      gw_ips=("$public_ip")
+      GW_PRO_DOMAIN_PRESET=yes ;;
+    *) die 'Неизвестный вариант доменов.' ;;
+  esac
+  if [[ $GW_PRO_DOMAIN_PRESET == yes ]]; then
+    check_dns_plan "$GW_PRO_PANEL" "$GW_PRO_SUB" "${gw_ips[@]}" ||
+      die 'Проверка DNS не пройдена, службы не тронуты.'
+    printf 'Панель: %s\nПодписки: %s\n' "$GW_PRO_PANEL" "$GW_PRO_SUB"
+  fi
+  export GW_PRO_PANEL GW_PRO_SUB GW_PRO_DOMAIN_PRESET
+}
+
+select_install_profiles() {
+  local choice custom=''
+  printf '%s\n' 'Профиль ресурсов панели:' \
+    '  1. Экономный: 2 фоновых работника, опрос ноды 30 с, кеш 512 (по умолчанию).' \
+    '  2. Штатный: настройки GoWave без изменений.'
+  read -r -p 'Выберите 1 или 2 [1]: ' choice || die 'Не удалось прочитать профиль ресурсов.'
+  case "${choice:-1}" in
+    1) GW_PRO_RESOURCE_PROFILE=light ;;
+    2) GW_PRO_RESOURCE_PROFILE=standard ;;
+    *) die 'Неизвестный профиль ресурсов.' ;;
+  esac
+
+  printf '%s\n' 'Маршрутизация подписок Happ (остальные клиенты без изменений):' \
+    '  1. Штатная: ничего не менять (по умолчанию).' \
+    '  2. Весь трафик через VPN.' \
+    '  3. Частные адреса напрямую, остальное через VPN.' \
+    '  4. Домены .ru, .su, .рф и частные адреса напрямую, остальное через VPN.' \
+    '  5. Свой локальный экспорт Happ (JSON или файл со ссылкой happ://routing/…).'
+  read -r -p 'Выберите 1–5 [1]: ' choice || die 'Не удалось прочитать выбор маршрутизации.'
+  case "${choice:-1}" in
+    1) GW_PRO_ROUTE_MODE=default ;;
+    2) GW_PRO_ROUTE_MODE=full ;;
+    3) GW_PRO_ROUTE_MODE=lan ;;
+    4) GW_PRO_ROUTE_MODE=ru ;;
+    5)
+      printf '%s\n' 'Используйте доверенный экспорт: его правила будут переданы клиентам Happ.'
+      read -r -p 'Путь к файлу на VPS: ' custom || die 'Не указан путь к экспорту.'
+      [[ -n $custom ]] || die 'Не указан путь к экспорту.'
+      GW_PRO_ROUTE_MODE=custom ;;
+    *) die 'Неизвестный пресет маршрутизации.' ;;
+  esac
+  GW_PRO_ROUTE_HELPER="$tmp/gw-happ-routing.py"
+  GW_PRO_ROUTE_LINK="$tmp/gw-happ-routing.link"
+  if [[ $GW_PRO_ROUTE_MODE != default ]]; then
+    (umask 077; python3 "$GW_PRO_ROUTE_HELPER" profile "$GW_PRO_ROUTE_MODE" "$custom" >"$GW_PRO_ROUTE_LINK") ||
+      die 'Профиль Happ не прошёл проверку, службы не изменены.'
+  fi
+  export GW_PRO_RESOURCE_PROFILE GW_PRO_ROUTE_MODE GW_PRO_ROUTE_HELPER GW_PRO_ROUTE_LINK
+  printf 'Профиль панели: %s. Маршрутизация Happ: %s.\n' "$GW_PRO_RESOURCE_PROFILE" "$GW_PRO_ROUTE_MODE"
+}
+
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
@@ -704,28 +801,15 @@ fi
 fi
 
 cat <<'PROMPT'
-Подготовьте два DNS-имени, указывающих на этот VPS:
-  1. Панель + локальная нода, например panel.example.com (без CDN).
-  2. Подписки и TLS-транспорты, например sub.example.com (без CDN).
+Понадобятся два DNS-имени: одно для панели и ноды, второе для подписок.
+Можно указать свои имена без CDN или сгенерировать бесплатные имена по IPv4.
 Домены вводятся в SSH. В режиме замены DNS проверяется до остановки старой панели.
 Он создаст администратора и покажет пароль один раз. Сохраните его.
 PROMPT
+select_install_domains
 if [[ $mode == replace ]]; then
   printf '%s\n' 'Старые VPN-службы остановятся; новая панель не импортирует пользователей или ключи.' \
     'Операция только для выделенного VPN-сервера. Перед продолжением сделайте снимок VPS у провайдера.'
-  read -r -p 'Домен панели и ноды: ' GW_PRO_PANEL || die 'Домен не введён.'
-  read -r -p 'Домен подписок: ' GW_PRO_SUB || die 'Домен не введён.'
-  read -r -p 'Публичный IP VPS (если есть A и AAAA, два адреса через пробел): ' -a gw_ips ||
-    die 'IP VPS не введён.'
-  [[ ${#gw_ips[@]} -ge 1 && ${#gw_ips[@]} -le 2 ]] || die 'Укажите один или два IP VPS.'
-  GW_PRO_PANEL=${GW_PRO_PANEL,,}
-  GW_PRO_PANEL=${GW_PRO_PANEL%.}
-  GW_PRO_SUB=${GW_PRO_SUB,,}
-  GW_PRO_SUB=${GW_PRO_SUB%.}
-  [[ $GW_PRO_PANEL != *. && $GW_PRO_SUB != *. ]] || die 'Лишняя точка в имени домена.'
-  check_dns_plan "$GW_PRO_PANEL" "$GW_PRO_SUB" "${gw_ips[@]}" ||
-    die 'Проверка DNS не пройдена, старая панель не тронута.'
-  export GW_PRO_PANEL GW_PRO_SUB
   read -r -p 'Для подтверждения напишите REPLACE VPN PANELS: ' answer || die 'Нет подтверждения.'
   [[ $answer == 'REPLACE VPN PANELS' ]] || { printf 'Отменено.\n'; exit 0; }
 else
@@ -737,6 +821,175 @@ tmp=$(mktemp -d -- /tmp/gowave-pro.XXXXXXXX)
 trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+(umask 077; cat >"$tmp/gw-happ-routing.py" <<'GW_HAPP_PROFILE'
+import base64
+import copy
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit, unquote
+
+NAME = "GoWave Pro Happ Routing"
+PREFIX = "happ://routing/onadd/"
+LOCAL = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"]
+LISTS = ("DirectSites", "DirectIp", "ProxySites", "ProxyIp", "BlockSites", "BlockIp")
+
+def make_profile(mode):
+    if mode not in {"full", "lan", "ru"}:
+        raise ValueError("неизвестный пресет")
+    profile = {key: [] for key in LISTS}
+    profile.update(Name="GoWave Pro Routing", GlobalProxy="true", RemoteDns="", DomesticDns="",
+                   Geoipurl="", Geositeurl="", DnsHosts={}, DomainStrategy="AsIs", FakeDNS="false")
+    if mode in {"lan", "ru"}:
+        profile["DirectIp"] = list(LOCAL)
+    if mode == "ru":
+        profile["DirectSites"] = ["domain:ru", "domain:su", "domain:xn--p1ai"]
+    return profile
+
+def unique_object(items):
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise ValueError("в JSON повторяются имена полей")
+        result[key] = value
+    return result
+
+def load_profile(path):
+    if not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("нужен локальный файл Happ JSON или deeplink не больше 64 КиБ")
+    text = path.read_text(encoding="utf-8-sig").strip()
+    if text.startswith("happ://routing/"):
+        match = re.fullmatch(r"happ://routing/(?:add|onadd)/([^\s]+)", text)
+        if not match:
+            raise ValueError("неизвестный формат ссылки Happ")
+        data = unquote(match[1])
+        text = base64.b64decode(data + "=" * (-len(data) % 4), altchars=b"-_", validate=True).decode("utf-8")
+    return json.loads(text, object_pairs_hook=unique_object)
+
+def validate_profile(profile):
+    if not isinstance(profile, dict) or not isinstance(profile.get("Name"), str) or not 1 <= len(profile["Name"].strip()) <= 100:
+        raise ValueError("профиль Happ должен содержать Name")
+    if profile.get("GlobalProxy") not in ("true", "false", True, False):
+        raise ValueError("профиль Happ должен содержать GlobalProxy")
+    if not any(key in profile for key in LISTS):
+        raise ValueError("не найдено полей маршрутизации Happ")
+    for key in LISTS:
+        if key in profile and (not isinstance(profile[key], list) or not all(isinstance(v, str) and v for v in profile[key])):
+            raise ValueError("некорректный список правил Happ")
+    for key in ("Geoipurl", "Geositeurl"):
+        value = profile.get(key, "")
+        if not isinstance(value, str):
+            raise ValueError("некорректный адрес геоданных")
+        if value:
+            url = urlsplit(value)
+            if url.scheme != "https" or not url.hostname or url.username or url.password:
+                raise ValueError("геоданные в профиле могут указывать только на HTTPS без учётных данных")
+
+def encode_profile(profile):
+    validate_profile(profile)
+    compact = json.dumps(profile, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    link = PREFIX + base64.b64encode(compact).decode("ascii")
+    if len(link) > 7600:
+        raise ValueError("профиль слишком большой для заголовка подписки (лимит 7600 байт)")
+    return link
+
+def happ_specific(rule):
+    conditions = rule.get("conditions")
+    if not isinstance(conditions, list) or len(conditions) != 1 or not isinstance(conditions[0], dict):
+        return False
+    cond = conditions[0]
+    return (str(cond.get("headerName", "")).lower() == "user-agent"
+            and cond.get("operator") == "STARTS_WITH"
+            and str(cond.get("value", "")).lower() == "happ/")
+
+def merge_header(mods, link):
+    headers = mods.get("headers")
+    if headers is None:
+        mods["headers"] = {"routing": link}
+    elif isinstance(headers, list):
+        if not all(isinstance(row, dict) and isinstance(row.get("key"), str) and isinstance(row.get("value"), str) for row in headers):
+            raise ValueError("некорректный формат массива заголовков GoWave")
+        mods["headers"] = [row for row in headers if row["key"].lower() != "routing"] + [{"key":"routing","value":link}]
+    elif isinstance(headers, dict):
+        mods["headers"] = {name:value for name,value in headers.items() if name.lower() != "routing"}
+        mods["headers"]["routing"] = link
+    else:
+        raise ValueError("неизвестный формат заголовков GoWave")
+
+def prepare_rules(settings, link):
+    response = settings.get("response", {})
+    old = response.get("responseRules")
+    uuid = response.get("uuid")
+    if not isinstance(uuid, str) or not uuid or not isinstance(old, dict) or old.get("version") != "1":
+        raise ValueError("не найдены стандартные настройки SRR GoWave")
+    body = copy.deepcopy(old)
+    rules = body.get("rules")
+    if not isinstance(rules, list) or not all(isinstance(row, dict) for row in rules):
+        raise ValueError("не найден список правил SRR")
+    fallback = next((i for i,row in enumerate(rules) if row.get("enabled") and row.get("conditions") == []), None)
+    if fallback is None or rules[fallback].get("responseType") not in {"XRAY_BASE64", "XRAY_JSON"}:
+        raise ValueError("не найден стандартный резервный ответ подписки")
+    names = [i for i,row in enumerate(rules) if row.get("name") == NAME]
+    matches = [i for i,row in enumerate(rules) if row.get("enabled") and happ_specific(row)]
+    if len(matches) > 1 or len(names) > 1 or (names and names != matches):
+        raise ValueError("правило Happ неоднозначно; SRR не изменены")
+    if matches:
+        i = matches[0]
+        if i >= fallback or rules[i].get("responseType") not in {"XRAY_BASE64", "XRAY_JSON"}:
+            raise ValueError("правило Happ не является активным ответом Xray")
+        row = rules[i]
+    else:
+        row = copy.deepcopy(rules[fallback])
+        row.update(name=NAME, description="GoWave Pro Happ subscription routing",
+                   operator="AND", conditions=[{"headerName":"user-agent","operator":"STARTS_WITH",
+                                                "value":"Happ/","caseSensitive":False}])
+        rules.insert(fallback, row)
+    mods = row.get("responseModifications")
+    if mods is None:
+        mods = row["responseModifications"] = {}
+    if not isinstance(mods, dict):
+        raise ValueError("неизвестный формат модификаций SRR")
+    merge_header(mods, link)
+    return {"uuid":uuid,"responseRules":body}, row["name"]
+
+def check_rule(settings, name, link):
+    for row in settings["response"]["responseRules"]["rules"]:
+        if row.get("name") != name or not row.get("enabled") or not happ_specific(row):
+            continue
+        headers = row.get("responseModifications", {}).get("headers", {})
+        if isinstance(headers, list):
+            headers = dict((item["key"], item["value"]) for item in headers)
+        if isinstance(headers, dict) and headers.get("routing") == link:
+            return
+    raise ValueError("GoWave не подтвердил заголовок routing")
+
+def main(argv):
+    action = argv[1]
+    if action == "profile":
+        mode = argv[2]
+        print(encode_profile(load_profile(Path(argv[3])) if mode == "custom" else make_profile(mode)))
+    elif action == "prepare":
+        link = Path(argv[2]).read_text(encoding="ascii").strip()
+        body, name = prepare_rules(json.load(sys.stdin), link)
+        Path(argv[3]).write_text(name, encoding="utf-8")
+        print(json.dumps(body, separators=(",", ":"), ensure_ascii=False))
+    elif action == "verify":
+        link = Path(argv[2]).read_text(encoding="ascii").strip()
+        name = Path(argv[3]).read_text(encoding="utf-8")
+        check_rule(json.load(sys.stdin), name, link)
+    else:
+        raise ValueError("неизвестная операция маршрутизации")
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv)
+    except (OSError, ValueError, UnicodeError, KeyError, TypeError) as err:
+        print(f"Маршрутизация Happ: {err}", file=sys.stderr)
+        sys.exit(1)
+GW_HAPP_PROFILE
+)
+select_install_profiles
 phase_print 'Загружаю и сверяю закреплённые файлы GoWave.' 
 base='https://raw.githubusercontent.com/aaaSaZaN/gowave/644e7af88d21449ea6d6be061c3bfb1fd005a571'
 for name in install.sh install-extended.sh; do
@@ -753,7 +1006,7 @@ ada7512e1b90fbee16085db1c081f9e7d8aff0993f89fa427c90a0faee274355  install.sh
 fb6a7c3157f51663c3a12ac2f156d42831bd7389db8292a47cefb8363ede88d0  install-extended.sh
 CHECKSUMS
 ) || die 'Контрольные суммы GoWave не совпали.'
-python3 - "$tmp/install-extended.sh" "$mode" <<'GW_PY'
+python3 - "$tmp/install-extended.sh" "$mode" "$GW_PRO_ROUTE_MODE" "$GW_PRO_DOMAIN_PRESET" <<'GW_PY'
 from pathlib import Path
 import json
 import sys
@@ -866,22 +1119,66 @@ replace('POST /internal-squads "$(jq -nc --arg name "$name" --arg inbound "$EXT_
 replace('{name: $name, inbounds: [$inbound]}', '{name: $name, inbounds: $inbounds}')
 replace('    extended_configure_profile\n    extended_configure_host_and_squad\n    extended_configure_node',
         '    extended_configure_profile\n    gw_transport_ids\n    extended_configure_host_and_squad\n    gw_transport_hosts\n    extended_configure_node')
-if sys.argv[2] == "replace":
+if sys.argv[4] == "yes":
     replace("    ask_domain\n", '    DOMAIN=${GW_PRO_PANEL:?}\n')
     line = next((line for line in src.splitlines() if line.startswith("    SUB_DOMAIN=$(extended_ask_domain ")), "")
     if not line:
         raise SystemExit("Cannot find expected subscription domain prompt")
     replace(line, '    SUB_DOMAIN=${GW_PRO_SUB:?}')
+if sys.argv[2] == "replace":
     # Archived Docker nodes remain stopped; use a distinct fresh subpage project.
     replace("images=$(docker ps -a --format", "images=$(docker ps --format")
     replace("name: gowave-subpage\n", "name: gowave-subpage-${GOWAVE_PRO_REPLACE_ID}\n")
+if sys.argv[3] != "default":
+    replace('    proxy_http_version 1.1;\n    proxy_set_header Host \\$host;',
+            '    proxy_http_version 1.1;\n    proxy_buffer_size 16k;\n    proxy_buffers 4 16k;\n    proxy_busy_buffers_size 32k;\n    proxy_set_header Host \\$host;')
+    replace('extended_configure_api() {', r'''gw_apply_client_routing() {
+    local request checkfile="$WORK/gw-route-rule"
+    extended_api GET /subscription-settings
+    request=$(printf '%s' "$EXT_API_BODY" | python3 "$GW_PRO_ROUTE_HELPER" prepare "$GW_PRO_ROUTE_LINK" "$checkfile") ||
+        die 'Настройки существующих правил Happ не распознаны. Правила подписок не изменены.'
+    # The tester is read-only. Verify GoWave's actual first-match behavior before saving.
+    printf '%s' "$request" | curl -q --noproxy '*' -fsS --connect-timeout 3 --max-time 15 \
+        -A 'Happ/2.0' -H "@$WORK/api-auth" -H 'Content-Type: application/json' --data-binary @- \
+        "http://127.0.0.1:$APP_PORT/api/system/testers/srr-matcher" |
+        jq -e --rawfile rulename "$checkfile" --rawfile routing "$GW_PRO_ROUTE_LINK" '
+            .response | .matched == true and .matchedRule.name == $rulename
+            and ((.outputHeaders | if type == "array" then map({key:.key,value:.value}) | from_entries else . end).routing
+                == ($routing | rtrimstr("\n")))' >/dev/null ||
+        die 'Другие правила перехватывают Happ или проверка SRR не прошла. Настройки не изменены.'
+    extended_api PATCH /subscription-settings "$request"
+    extended_api GET /subscription-settings
+    printf '%s' "$EXT_API_BODY" | python3 "$GW_PRO_ROUTE_HELPER" verify "$GW_PRO_ROUTE_LINK" "$checkfile" ||
+        die 'Не удалось подтвердить опубликованный профиль Happ. Проверьте правила ответов подписок в панели.'
+    info 'Маршрутизация подписок Happ настроена. Обновите подписку и переподключитесь.'
+}
+
+extended_configure_api() {''')
+    replace('    gw_transport_hosts\n    extended_configure_node',
+            '    gw_transport_hosts\n    extended_configure_node\n    gw_apply_client_routing')
 file.write_text(src, encoding="utf-8")
 GW_PY
 bash -n "$tmp/install-extended.sh"
+if [[ $GW_PRO_RESOURCE_PROFILE == light ]]; then
+  python3 - "$tmp/install.sh" <<'GW_RESOURCE_PROFILE'
+from pathlib import Path
+import sys
+installer = Path(sys.argv[1])
+code = installer.read_text(encoding="utf-8")
+anchor = "\nDATABASE_URL=gowave.db\n"
+if code.count(anchor) != 1:
+    raise SystemExit("Unexpected GoWave .env template; refusing to run")
+settings = "JOB_WORKERS=2\nNODE_STATS_POLL_INTERVAL=30s\nSUB_USER_CACHE_SIZE=512\n"
+installer.write_text(code.replace(anchor, anchor + settings), encoding="utf-8")
+GW_RESOURCE_PROFILE
+  bash -n "$tmp/install.sh"
+fi
 
+# DNS can change while the upstream files are fetched.
+if [[ $GW_PRO_DOMAIN_PRESET == yes ]]; then
+  check_dns_plan "$GW_PRO_PANEL" "$GW_PRO_SUB" "${gw_ips[@]}" || die 'DNS изменился. Установка отменена.'
+fi
 if [[ $mode == replace ]]; then
-  # DNS can change while the upstream files are fetched.
-  check_dns_plan "$GW_PRO_PANEL" "$GW_PRO_SUB" "${gw_ips[@]}" || die 'DNS изменился. Замена отменена.'
   phase_print 'Сохраняю файлы и останавливаю старую панель.'
   prepare_replacement
   check_ports

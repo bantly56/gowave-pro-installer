@@ -4,6 +4,13 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Профили установки / Install profiles
+
+- **Бесплатные автодомены / Automatic DNS names.** Мастер предлагает свои имена или два случайных имени sslip.io по публичному IPv4. DNS проверяется до изменений служб. / Choose your own names or two generated sslip.io names; DNS is checked before modifying services.
+- **Экономный режим / Lightweight profile.** Уменьшены конкуренция фоновых задач, частота опроса и размер кеша панели; штатные параметры по-прежнему доступны. / Lower worker concurrency, polling frequency and cache capacity; upstream defaults remain selectable.
+- **Маршрутизация Happ / Happ routing.** Штатная, полный VPN, LAN напрямую, RU-домены напрямую и импорт локального профиля. SRR тестируется через GoWave API до записи. Другие клиенты не меняются. / Standard, full VPN, direct LAN, direct RU domains and local Happ import; GoWave tests the match before saving, and other clients are unaffected.
+- **Проверено / Verification.** Синтаксис, тесты генерации имён, отклонение закрытых IP, сохранение исходных правил SRR, парсинг импорта и генерация параметров ресурсов. Не запускались рабочая установка, замеры CPU/RAM и подключение телефона. / Offline domain, SRR, import and resource-render tests; no live deployment, resource benchmark or phone test.
+
 ## 2026-12-21 · Диагностика и резервные копии / Operator tools
 
 - **Локальный статус / Local status.** `--status` и `--status --json` проверяют службы, Nginx, локальные HTTPS-ответы, Certbot и слушатели, не печатая секреты. / Text and JSON checks for the local deployment without exposing secrets.

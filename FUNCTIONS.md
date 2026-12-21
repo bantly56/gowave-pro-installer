@@ -75,3 +75,26 @@
 | `make_bundle()` | Делает онлайн-копию SQLite, собирает поддерживаемые конфиги, проверяет архив и сохраняет его в приватной папке. / Takes an online SQLite snapshot, packages supported configs and publishes the verified private archive. |
 | `private_backup_dir()` | Проверяет, что каталог принадлежит root, не является ссылкой и имеет права 0700. / Requires a root-owned, non-symlink backup directory with mode 0700. |
 | `prepare_restore()` | Копирует архив во временную приватную папку, проверяет его и извлекает только разрешённые файлы в отдельный каталог. / Freezes, verifies and stages only allowlisted files; does not modify live paths. |
+
+## Профили установки / Install-time profiles
+
+| Функция | Назначение / Purpose |
+| --- | --- |
+| `make_free_domains()` | Проверяет публичный IPv4 и генерирует случайную пару имён sslip.io. / Validates a public IPv4 and generates paired sslip.io names. |
+| `select_install_domains()` | Показывает выбор доменов; проверяет DNS автоматических имён и всех имён в режиме замены. / Selects the domain mode and checks generated names and all replacement names. |
+| `select_install_profiles()` | Сохраняет выбор режима ресурсов и предварительно проверяет выбранный профиль Happ. / Selects resource settings and validates the chosen Happ profile before installation. |
+| `make_profile()` | Собирает стандартный профиль Happ для полного VPN, LAN или RU-доменов. / Builds the full VPN, LAN-direct or RU-domain-direct Happ profile. |
+| `unique_object()` | Отклоняет повторяющиеся JSON-ключи в пользовательском файле. / Rejects duplicate keys in a custom profile. |
+| `load_profile()` | Читает локальный JSON-экспорт или декодирует deeplink; не скачивает профиль с произвольного URL. / Reads local Happ JSON or a deeplink without fetching an arbitrary URL. |
+| `validate_profile()` | Проверяет обязательные поля, списки правил и HTTPS-адреса геоданных. / Validates required fields, rule lists and HTTPS geodata URLs. |
+| `encode_profile()` | Готовит заголовок `routing` и проверяет лимит длины. / Encodes the routing header and enforces its size limit. |
+| `happ_specific()` | Распознаёт узкое правило по префиксу `Happ/` в User-Agent. / Identifies a narrowly scoped Happ user-agent rule. |
+| `merge_header()` | Обновляет только заголовок `routing` в объекте или массиве заголовков. / Updates only the routing header, preserving other headers. |
+| `prepare_rules()` | Готовит SRR к записи: обновляет подходящее правило или вставляет Happ перед резервным правилом. / Prepares an SRR change without modifying unrelated rules. |
+| `check_rule()` | Сверяет сохранённый GoWave заголовок. / Verifies the saved header returned by GoWave. |
+| `main()` (помощник Happ / Happ helper) | Разводит три действия: генерация профиля, подготовка обновления и проверка результата. / Dispatches profile generation, SRR preparation and saved-state verification. |
+| `gw_apply_client_routing()` | Проверяет фактическое первое совпадение в SRR через локальный API, затем сохраняет и перечитывает правило. / Tests first-match behavior in GoWave before committing and reading back the rule. |
+
+Экономный профиль записывает три штатных ключа в `.env` GoWave до запуска панели. Настройки не ограничивают ядро Xray и не меняют сетевые правила. / The lightweight profile sets three supported GoWave environment keys before the panel starts; it does not throttle Xray or change network rules.
+
+Штатная `extended_configure_api()` оставляет создание профиля, хостов и ноды в прежнем порядке, а затем применяет выбранный профиль Happ, если оператор его выбрал. / The upstream API setup preserves the node provisioning order, then applies Happ routing only when selected.
