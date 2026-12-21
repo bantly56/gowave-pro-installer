@@ -151,3 +151,5 @@
 `--status-3xui [--json]` запускает проверенную сборку модуля в режиме локального отчёта. / Runs the verified module in local-report mode. Nonzero exit means a failed check or unavailable diagnostics.
 
 `--repair-plan-3xui [--json]` строит локальный план для управляемой установки: настройки не применяются. / Generates a local plan for a managed installation, without applying changes.
+
+`--backup-3xui` сохраняет согласованную копию SQLite без остановки; `--verify-backup-3xui DIR` проверяет копию без восстановления. / Take a consistent online SQLite snapshot, then verify it without restoring.

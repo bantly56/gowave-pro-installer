@@ -41,7 +41,7 @@ The subscription routing choices are default, all traffic via VPN, private netwo
 
 **Named Happ profiles in 3x-ui.** Select `5` in the routing menu: RoscomVPN DEFAULT/WHITELIST, PinRouting DEFAULT/WHITELIST/BASIC and Happ selective VPN (Kemko). The installer downloads only the selected profile and checks its SHA-256 before installation. It is included in the Happ subscription; the Mihomo subscription keeps its defaults.
 
-If public setup fails or SSH-only mode is selected, the panel remains available over SSH. Keep complete admin and subscription URLs and passwords private. Use `--status-3xui` for 3x-ui diagnostics. Backup commands and `--replace-panels` still apply only to GoWave.
+If public setup fails or SSH-only mode is selected, the panel remains available over SSH. Keep complete admin and subscription URLs and passwords private. Use `--status-3xui` for 3x-ui diagnostics. Use `--backup-3xui` for 3x-ui database backups; `--replace-panels` still applies only to GoWave.
 
 **REALITY compatibility.** The new profiles use the built-in `chrome` fingerprint and do not lower `Min Client Ver`. See the [3x-ui REALITY guide](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/docs/content/docs/en/config/reality.mdx).
 
@@ -157,6 +157,8 @@ GitHub Actions checks installer syntax, routing, diagnostics, backups and IP loo
 3x-ui diagnostics: `sudo bash gowave-pro.sh --status-3xui` (add `--json` for JSON). Downloads a checksum-pinned module and checks local services, sockets and Nginx configuration without restarting services. Does not check DNS, external connectivity, certificate expiry or VPN traffic. Does not print credentials, subscription URLs or the panel address.
 
 3x-ui repair preview: `sudo bash gowave-pro.sh --repair-plan-3xui` (add `--json` for JSON). Lists checks and next steps for the panel, Nginx, and the managed certificate without applying changes or restarting services. Without managed HTTPS files, SSH mode and incomplete setup cannot be distinguished automatically.
+
+3x-ui SQLite backup: `sudo bash gowave-pro.sh --backup-3xui`. The online snapshot includes panel settings, admins and clients and is stored privately in `/var/backups/gowave-3xui/`. Use the printed directory with `sudo bash gowave-pro.sh --verify-backup-3xui DIR` to check SHA-256 and SQLite integrity. This does not restore data or include Nginx, certificates, or other server files. The database is unencrypted and contains secrets; keep it private.
 
 ## Troubleshooting
 

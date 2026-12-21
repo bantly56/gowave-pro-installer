@@ -62,9 +62,9 @@ curl() {{
   return 7
 }}
 """
-    for mode in ('--status', '--repair-plan'):
-        out = run(harness + 'run_packaged_3xui ' + mode + ' --json\n')
-        assert out.returncode == 17 and out.stdout.splitlines() == [mode, '--json'], out
+    for args in (['--status', '--json'], ['--repair-plan', '--json'], ['--backup'], ['--verify-backup', '/fixture/backup']):
+        out = run(harness + 'run_packaged_3xui ' + ' '.join(args) + '\n')
+        assert out.returncode == 17 and out.stdout.splitlines() == args, out
         assert 'Установка 3x-ui' not in out.stderr, out
     code = current
 print('PASS: the checksum-verified module receives diagnostic flags and preserves its exit status.')
