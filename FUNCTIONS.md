@@ -4,6 +4,12 @@
 
 Справочник относится к [gowave-pro.sh](gowave-pro.sh). Встроенные функции не являются публичным API: оператор запускает команды ниже, а не вызывает функции напрямую. / The functions are internal; use the commands below.
 
+## Профили 3x-ui / 3x-ui profiles
+
+- Выбор пары DNS-имён проверяет оба адреса, не подставляет сторонний сайт в SNI и выпускает сертификат на оба имени. / The hostname selector checks both names and uses the verified VPN name for REALITY SNI.
+- Локальный API создаёт один стартовый аккаунт, четыре профиля и проверяет ссылки на публичный TCP 443. / The local API creates one starter client and four profiles, then verifies their published endpoints.
+- Публичные подписки Happ/Mihomo обслуживаются по HTTPS; встроенный выбор маршрутизации не затрагивает настройки Xray на сервере. / HTTPS serves the Happ and Mihomo subscriptions; the client routing selector does not alter server rules.
+
 ## Выбор панели / Panel selection
 
 - `choose_panel`: показывает выбор GoWave, 3x-ui или выход. Запускается только без аргументов. / Prompts for GoWave, 3x-ui or exit, only when invoked without arguments.

@@ -6,6 +6,12 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-21 · Автоматические профили 3x-ui / Automatic 3x-ui profiles
+
+- Два проверенных имени выбираются в мастере: домен панели и домен VPN. Можно ввести оба своих или сгенерировать пару бесплатных. SNI REALITY совпадает с доменом VPN. / Choose two verified hostnames during setup: one for the panel and one for the VPN. Use your own pair or generate a free pair. REALITY SNI matches the VPN name.
+- Мастер создаёт четыре входящих на общем публичном TCP 443, стартового клиента и персональные подписки Happ и Mihomo. / Creates four VPN profiles sharing public TCP 443, one starter client, and personal Happ and Mihomo subscriptions.
+- В мастер добавлен выбор клиентских правил маршрутизации; серверные правила Xray не меняются. / The wizard offers client subscription routing without changing server-side Xray routing.
+
 ## 2026-12-21 · Подтверждение запуска 3x-ui / 3x-ui install confirmation
 
 - Последний вопрос использует `1` для запуска или `0` для отмены. Непонятный ввод вызывает повторный вопрос, а не «Установка отменена». / The final prompt uses `1` to install or `0` to cancel. Unrecognized input is prompted again.

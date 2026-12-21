@@ -33,11 +33,15 @@ In GoWave mode, the wizard checks the OS, required tools and local ports before 
 
 On Ubuntu 26.04, after you confirm installation, the script refreshes APT indexes and checks that Nginx, its stream module, Certbot, nftables, and jq can be installed. Certbot requires the `universe` component. The separate `--check` command neither updates package indexes nor installs packages.
 
-The **3x-ui preview** installs the official stable [3x-ui v3.12.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.12.0) on a dedicated clean VPS. The wizard offers a free hostname by default, a custom hostname, or SSH access only. Enter `1` at both prompts to consent to HTTPS and to start the installation. For a public HTTPS panel it validates DNS and configures Nginx and Certbot. If that fails, SSH access remains available. The subscription service listens on localhost; no VPN inbounds are created. Diagnostics, backup commands and `--replace-panels` still apply only to GoWave.
+The **3x-ui preview** installs [3x-ui v3.12.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.12.0) on a dedicated clean VPS. Enter a separate **panel hostname** and **VPN hostname**, or let the wizard generate and verify a pair of free names. REALITY SNI uses the verified VPN hostname. Enter `1` to consent to HTTPS and `1` again to start.
 
-The 3x-ui option passed offline tests. Full VPS installation and certificate issuance have not yet been verified.
+After HTTPS succeeds, the installer creates **VLESS REALITY**, **VLESS WebSocket + TLS**, **VLESS XHTTP + TLS**, **Trojan gRPC + TLS**, one starter client, and private **Happ/raw** and **Mihomo** subscriptions. All four links use the VPN hostname on TCP **443**. HTTP-01 also needs inbound TCP **80**. The local backend ports are not exposed.
 
-**REALITY compatibility.** `Min Client Ver` is a client version, not a TLS version. New installs do not automatically lower this setting. New REALITY profiles use the built-in `chrome` client fingerprint by default. Use a client that supports the current core requirements; see the [3x-ui REALITY guide](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/docs/content/docs/en/config/reality.mdx).
+The subscription routing choices are default, all traffic via VPN, private networks direct, and private networks plus `.ru/.su/.рф` domains direct. Import the **subscription**, not an individual transport URL, to use these rules. Do not select `DIRECT` in the Mihomo `PROXY` group when all traffic should use the VPN. The choices do not modify Xray server-side rules. GoWave's Mihomo templates are not imported directly into 3x-ui.
+
+If public setup fails or SSH-only mode is selected, the panel remains available over SSH. Keep complete admin and subscription URLs and passwords private. Diagnostics, backup commands and `--replace-panels` still apply only to GoWave.
+
+**REALITY compatibility.** The new profiles use the built-in `chrome` fingerprint and do not lower `Min Client Ver`. See the [3x-ui REALITY guide](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/docs/content/docs/en/config/reality.mdx).
 
 ## Check an IP over SSH
 
