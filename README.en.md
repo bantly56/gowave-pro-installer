@@ -39,6 +39,22 @@ If you connect as `root` and `sudo` is not installed, omit `sudo` from the secon
 | LAN direct | Private IPv4/IPv6 goes direct; everything else through the VPN. |
 | RU domains direct | `.ru`, `.su`, `.рф` domains and private addresses go direct; everything else uses the VPN. This is not IP geolocation. |
 | Custom profile | Choose a local Happ JSON export or a file containing a `happ://routing/add/…` or `happ://routing/onadd/…` link, such as the original KotFeth export if you have it. |
+| Ready-made profiles | Choose **6** in the installer to download a named profile automatically. |
+
+**Happ catalog**
+
+| Profile | Intended behavior |
+| --- | --- |
+| RoscomVPN DEFAULT | Broad split routing: RU/BY direct, selected services via VPN, and ad filtering. |
+| RoscomVPN WHITELIST | Direct routes are limited to the profile's allowlists. |
+| PinRouting DEFAULT | Split routing using PinRouting's rules and ad filtering. |
+| PinRouting WHITELIST | Direct access for allowlisted services and system exceptions. |
+| PinRouting BASIC | Minimal rules for system notifications. |
+| Happ selective VPN (Kemko) | Only listed resources use the VPN; the rest go direct. |
+
+List profiles without installing: `bash gowave-pro.sh --list-happ-profiles`. The installer fetches **only the selected JSON**, verifies its pinned SHA-256, and never executes it. The author's geodata URLs and DNS settings remain part of the Happ client profile. Offline tests do not verify client behavior or geodata availability.
+
+No verified public **KotFeth** export was found, so no unrelated profile uses that name. If you have the original export, use **Custom profile**.
 
 Only Happ gets the preset via the `routing` header on the ordinary personal subscription URL. Do not append a forced client-format suffix such as `/xray-json`. Refresh the subscription and reconnect. Server-side Xray routing and Mihomo, sing-box, Clash and Stash templates are not changed. Use a trusted export, because clients receive its DNS and geodata settings. The encoded header is limited to 7,600 bytes; invalid profiles are not applied.
 

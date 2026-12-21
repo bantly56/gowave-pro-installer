@@ -10,6 +10,7 @@
 | --- | --- |
 | `--help` | Показывает справку, ничего не меняет. / Displays help without changing the host. |
 | `--check` | Проверяет систему, зависимости и свободные локальные порты; не устанавливает пакеты и не проверяет DNS. / Checks system, dependencies and local listeners without installing anything or checking DNS. |
+| `--list-happ-profiles` | Показывает каталог без скачивания и установки. / Lists the named profiles without downloading or installing anything. |
 | `--check-dns PANEL SUB VPS_IP [VPS_IP_2]` | Сверяет DNS обоих доменов с указанными адресами. Не подтверждает доступность портов извне. / Matches both names against the supplied IPv4/IPv6 addresses, without testing external reachability. |
 | `--check-replace` | Ищет поддерживаемые панели, службы, контейнеры и конфигурации Nginx. Ничего не останавливает и не переносит. / Inventories the previous stack without stopping or moving anything. |
 | Без аргументов / No arguments | Ставит панель, локальную ноду и подписки на чистый VPS после подтверждения. / Deploys the panel, local node and subscription page on a clean VPS after confirmation. |
@@ -98,3 +99,11 @@
 Экономный профиль записывает три штатных ключа в `.env` GoWave до запуска панели. Настройки не ограничивают ядро Xray и не меняют сетевые правила. / The lightweight profile sets three supported GoWave environment keys before the panel starts; it does not throttle Xray or change network rules.
 
 Штатная `extended_configure_api()` оставляет создание профиля, хостов и ноды в прежнем порядке, а затем применяет выбранный профиль Happ, если оператор его выбрал. / The upstream API setup preserves the node provisioning order, then applies Happ routing only when selected.
+
+### Каталог Happ / Happ catalog
+
+| Функция | Назначение / Purpose |
+| --- | --- |
+| `happ_catalog_list()` | Показывает доступные именованные профили и их назначение. / Lists named profiles with short descriptions. |
+| `happ_catalog_entry()` | По номеру возвращает закреплённый путь JSON и SHA-256. Не принимает произвольный URL. / Resolves a selection to a pinned JSON path and checksum, never to an arbitrary URL. |
+| `fetch_happ_catalog_profile()` | Скачивает только выбранный JSON по HTTPS, проверяет размер и хеш перед обычной проверкой формата Happ. / Fetches only the selected JSON over HTTPS and verifies size and checksum before Happ validation. |

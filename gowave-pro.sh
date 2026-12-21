@@ -443,8 +443,44 @@ select_install_domains() {
   export GW_PRO_PANEL GW_PRO_SUB GW_PRO_DOMAIN_PRESET
 }
 
+happ_catalog_list() {
+  printf '%s\n' \
+    '  1. RoscomVPN DEFAULT — RU/BY напрямую; остальное по правилам профиля.' \
+    '  2. RoscomVPN WHITELIST — ограниченный прямой доступ по спискам профиля.' \
+    '  3. PinRouting DEFAULT — раздельная маршрутизация и фильтрация рекламы.' \
+    '  4. PinRouting WHITELIST — ограниченный прямой доступ по спискам профиля.' \
+    '  5. PinRouting BASIC — базовые правила для системных уведомлений.' \
+    '  6. Happ selective VPN (Kemko) — выбранные сервисы через VPN, остальное напрямую.'
+}
+
+happ_catalog_entry() {
+  local roscom='hydraponique/roscomvpn-routing/ee85a8a19b7cc55ac56e39f4894750d5c6a654ac'
+  local pin='pincetgore/PinRouting/715dcce5ed2f572d70d1cc94d575e6325ec8a7b7'
+  local kemko='kemko/happ-routing/3d9fb28e8b9795677112dc6207d4f2e5e1a10377'
+  case "$1" in
+    1) printf '%s %s\n' "$roscom/HAPP/DEFAULT.JSON" a81bce4f88da3cd782b8e93f3df3e76b32dc18ee167e8fab92442a3ffc9e7e21 ;;
+    2) printf '%s %s\n' "$roscom/HAPP/WHITELIST.JSON" 9875ab2e59e522d07764f80279ede680438433169e6fb9227f30fc5dd35d0b76 ;;
+    3) printf '%s %s\n' "$pin/HAPP/DEFAULT.JSON" 1f8a182f9f3e8587af7d836f5534c8fd5534b558cb3b5baa966599f73179c26b ;;
+    4) printf '%s %s\n' "$pin/HAPP/WHITELIST.JSON" 611114888c83522795f5e4a7901f80314504a76ef4d8bd1e4542ee385f8ac553 ;;
+    5) printf '%s %s\n' "$pin/HAPP/BASIC.JSON" 0ff660f0afa0da59022d1ae644af42c1843f4a13f6ef91fbe29b1a376fe052a7 ;;
+    6) printf '%s %s\n' "$kemko/happ-routing.json" 858be331c51458bd3280c7147cf2213768955b820c07a1f6dd8f8e5be3539046 ;;
+    *) return 1 ;;
+  esac
+}
+
+fetch_happ_catalog_profile() {
+  local selection=$1 output=$2 entry relative digest
+  entry=$(happ_catalog_entry "$selection") || die 'Неизвестный профиль каталога Happ.'
+  read -r relative digest <<<"$entry"
+  (umask 077; curl -q --proto '=https' -fsS --connect-timeout 10 --max-time 40 --retry 1 \
+    --max-filesize 65536 -o "$output" "https://raw.githubusercontent.com/$relative") ||
+    die 'Не удалось получить профиль Happ. Службы не изменены.'
+  printf '%s  %s\n' "$digest" "$output" | sha256sum --check --status ||
+    die 'Контрольная сумма профиля Happ не совпала. Службы не изменены.'
+}
+
 select_install_profiles() {
-  local choice custom=''
+  local choice catalog_choice custom=''
   printf '%s\n' 'Профиль ресурсов панели:' \
     '  1. Экономный: 2 фоновых работника, опрос ноды 30 с, кеш 512 (по умолчанию).' \
     '  2. Штатный: настройки GoWave без изменений.'
@@ -460,8 +496,9 @@ select_install_profiles() {
     '  2. Весь трафик через VPN.' \
     '  3. Частные адреса напрямую, остальное через VPN.' \
     '  4. Домены .ru, .su, .рф и частные адреса напрямую, остальное через VPN.' \
-    '  5. Свой локальный экспорт Happ (JSON или файл со ссылкой happ://routing/…).'
-  read -r -p 'Выберите 1–5 [1]: ' choice || die 'Не удалось прочитать выбор маршрутизации.'
+    '  5. Свой локальный экспорт Happ (JSON или файл со ссылкой happ://routing/…).' \
+    '  6. Выбрать готовый именованный профиль из каталога.' 
+  read -r -p 'Выберите 1–6 [1]: ' choice || die 'Не удалось прочитать выбор маршрутизации.'
   case "${choice:-1}" in
     1) GW_PRO_ROUTE_MODE=default ;;
     2) GW_PRO_ROUTE_MODE=full ;;
@@ -471,6 +508,13 @@ select_install_profiles() {
       printf '%s\n' 'Используйте доверенный экспорт: его правила будут переданы клиентам Happ.'
       read -r -p 'Путь к файлу на VPS: ' custom || die 'Не указан путь к экспорту.'
       [[ -n $custom ]] || die 'Не указан путь к экспорту.'
+      GW_PRO_ROUTE_MODE=custom ;;
+    6)
+      happ_catalog_list
+      read -r -p 'Выберите профиль каталога 1–6: ' catalog_choice || die 'Профиль не выбран.'
+      phase_print 'Получаю и проверяю только выбранный профиль Happ.'
+      custom="$tmp/gw-happ-catalog.json"
+      fetch_happ_catalog_profile "$catalog_choice" "$custom"
       GW_PRO_ROUTE_MODE=custom ;;
     *) die 'Неизвестный пресет маршрутизации.' ;;
   esac
@@ -497,6 +541,7 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --backup           Копия SQLite и конфигурации
   sudo bash gowave-pro.sh --verify-backup FILE  Проверка архива и .sha256
   sudo bash gowave-pro.sh --prepare-restore FILE  Извлечь проверенную копию отдельно
+  bash gowave-pro.sh --list-happ-profiles    Показать готовые профили
   bash gowave-pro.sh --help      Справка
 
 Для Debian 12 и Ubuntu 24.04. Нужны два DNS-имени этого VPS
@@ -507,6 +552,7 @@ HELP
 
 case "${1:-}" in
   -h|--help) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; usage; exit 0 ;;
+  --list-happ-profiles) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; happ_catalog_list; exit 0 ;;
   --check) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; mode=check ;;
   --check-dns)
     [[ $# -ge 4 && $# -le 5 ]] || die 'Укажите PANEL SUB VPS_IP [VPS_IP_2].'

@@ -4,6 +4,12 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Каталог маршрутизации Happ / Named Happ catalog
+
+- **Что добавлено / Added:** RoscomVPN DEFAULT и WHITELIST, три варианта PinRouting и Happ selective VPN (Kemko). / Six named profiles selectable during installation.
+- **Как работает / How it works:** Загружается только выбранный JSON по закреплённой ревизии и сверяется с SHA-256. Профиль применяется тем же механизмом SRR, что и локальный импорт. / Fetches one pinned JSON, verifies its checksum and uses the existing SRR flow.
+- **Проверено / Verified:** Получены все шесть закреплённых JSON, совпали хеши, все шесть прошли валидацию и закодировались в заголовок. Рабочий VPS и подключение телефона не проверялись. / All six pinned JSON files matched their hashes and passed header generation; live VPS and phone behavior remain unverified.
+
 ## 2026-12-21 · Профили установки / Install profiles
 
 - **Бесплатные автодомены / Automatic DNS names.** Мастер предлагает свои имена или два случайных имени sslip.io по публичному IPv4. DNS проверяется до изменений служб. / Choose your own names or two generated sslip.io names; DNS is checked before modifying services.

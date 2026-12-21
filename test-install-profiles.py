@@ -14,6 +14,10 @@ subprocess.run(["bash", "-n", str(root / "gowave-pro.sh")], check=True)
 def heredoc(label):
     return script.split(f"<<'{label}'\n", 1)[1].split(f"\n{label}", 1)[0]
 
+catalog = subprocess.check_output(["bash",str(root/"gowave-pro.sh"),"--list-happ-profiles"],text=True)
+assert len(catalog.splitlines()) == 6 and "RoscomVPN" in catalog and "PinRouting" in catalog and "Kemko" in catalog
+assert subprocess.run(["bash",str(root/"gowave-pro.sh"),"--list-happ-profiles","unexpected"],capture_output=True).returncode != 0
+
 with tempfile.TemporaryDirectory() as name:
     t = Path(name)
     free_domains = t / "free.py"
