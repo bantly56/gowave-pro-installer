@@ -4,6 +4,8 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+> **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
+
 ## 2026-12-21 · Усиление защиты / Installer hardening
 
 - **Что изменилось / Changed:** закреплены установщики Docker и ноды; виртуальные хосты GoWave не пишут журнал доступа; новый профиль блокирует приватные сети. / Pins both bootstraps, disables GoWave vhost access logs and blocks private networks in new profiles.
