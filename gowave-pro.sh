@@ -5,13 +5,144 @@ set -Eeuo pipefail
 
 die() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
 
+check_dns_plan() {
+  timeout 30 python3 - "$@" <<'GOWAVE_DNS'
+import ipaddress
+import re
+import socket
+import sys
+
+def domain(value):
+    name = value.lower().rstrip(".")
+    labels = name.split(".")
+    if len(name) > 253 or len(labels) < 2 or any(
+        not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in labels
+    ) or not any(c.isalpha() for c in labels[-1]):
+        raise ValueError(f"Недопустимый домен: {value!r}")
+    return name
+
+def addresses(name):
+    try:
+        values = socket.getaddrinfo(name + ".", None, type=socket.SOCK_STREAM)
+    except socket.gaierror as err:
+        raise ValueError(f"Резолвер VPS не разрешил {name}: {err}") from err
+    return {ipaddress.ip_address(row[4][0].split("%")[0]) for row in values}
+
+def fmt(items):
+    return ", ".join(sorted(map(str, items))) or "нет"
+
+try:
+    panel, sub = map(domain, sys.argv[1:3])
+    if panel == sub:
+        raise ValueError("Домены панели и подписок должны различаться.")
+    expected = {ipaddress.ip_address(value) for value in sys.argv[3:]}
+    if not expected or any(not ip.is_global or ip.is_multicast for ip in expected):
+        raise ValueError("Укажите публичный IPv4 или IPv6 VPS.")
+    for name in (panel, sub):
+        actual = addresses(name)
+        if actual != expected:
+            raise ValueError(f"{name}: получено [{fmt(actual)}], ожидалось [{fmt(expected)}]. Проверьте A/AAAA и CDN.")
+    print("DNS обоих доменов совпадает с указанными адресами VPS.")
+except ValueError as exc:
+    print(exc, file=sys.stderr)
+    sys.exit(1)
+GOWAVE_DNS
+}
+
+lock_installer() {
+  local locker=/run/gowave-pro
+  [[ ! -L "$locker" ]] || die 'Папка блокировки является симлинком.'
+  install -d -m 0700 -- "$locker"
+  [[ ! -L "$locker" && "$(stat -c '%u:%a' "$locker")" == 0:700 &&
+     ! -L "$locker/install.lock" ]] || die 'Небезопасный путь блокировки.'
+  [[ ! -e "$locker/install.lock" || -f "$locker/install.lock" ]] || die 'Неверный тип файла блокировки.'
+  exec {lock_fd}>>"$locker/install.lock"
+  flock -n "$lock_fd" || die 'Другой экземпляр GoWave Pro уже меняет этот VPS.'
+}
+
+phase_print() { printf '\n[GoWave Pro] %s\n' "$*"; }
+
+# The automatic rollback boundary is intentionally before upstream starts.
+rollback_preflight() {
+  local p u enabled was_active id policy retries running nginx_active false_count=0
+  phase_print "Возвращаю прежнее состояние до запуска установщика GoWave."
+  if [[ -f $backup/moved-paths.txt ]]; then
+    while IFS= read -r p; do
+      [[ -e "$backup$p" || -L "$backup$p" ]] || continue
+      if [[ -e "$p" || -L "$p" ]]; then
+        printf 'Не перезаписываю существующий путь: %s\n' "$p" >&2
+        false_count=$((false_count + 1))
+      else
+        mv -T -- "$backup$p" "$p" || false_count=$((false_count + 1))
+      fi
+    done < <(tac "$backup/moved-paths.txt")
+  fi
+  if [[ -f $backup/nginx-main-changed && -f $backup/nginx-original/nginx.conf ]]; then
+    if [[ -f /etc/nginx/nginx.conf && ! -L /etc/nginx/nginx.conf ]]; then
+      cp -p -- "$backup/nginx-original/nginx.conf" /etc/nginx/nginx.conf ||
+        false_count=$((false_count + 1))
+    else
+      false_count=$((false_count + 1))
+    fi
+  fi
+  systemctl daemon-reload || false_count=$((false_count + 1))
+  if [[ -f $backup/unit-state.tsv ]]; then
+    while IFS=$'\t' read -r u enabled was_active; do
+      case "$enabled" in
+        enabled) systemctl enable "$u" >/dev/null 2>&1 || false_count=$((false_count + 1)) ;;
+        enabled-runtime) systemctl enable --runtime "$u" >/dev/null 2>&1 || false_count=$((false_count + 1)) ;;
+      esac
+      if [[ $was_active == active ]]; then
+        systemctl start "$u" || false_count=$((false_count + 1))
+      fi
+    done <"$backup/unit-state.tsv"
+  fi
+  if [[ -f $backup/docker-state.tsv ]]; then
+    while IFS=$'\t' read -r id policy retries running; do
+      if [[ $policy == on-failure && $retries =~ ^[0-9]+$ && $retries != 0 ]]; then
+        policy="on-failure:$retries"
+      fi
+      docker update --restart="$policy" "$id" >/dev/null ||
+        false_count=$((false_count + 1))
+      if [[ $running == true ]]; then
+        docker start "$id" >/dev/null || false_count=$((false_count + 1))
+      fi
+    done <"$backup/docker-state.tsv"
+  fi
+  if [[ -f $backup/nginx-was-active ]]; then
+    nginx -t && systemctl start nginx || false_count=$((false_count + 1))
+  fi
+  if (( false_count )); then
+    printf 'Откат неполный (%d ошибок). Резервные файлы: %s\n' "$false_count" "$backup" >&2
+    printf '%s\n' rollback-incomplete >"$backup/phase"
+    return 1
+  fi
+  printf '%s\n' rolled-back >"$backup/phase"
+  printf 'Предыдущее состояние возвращено. Журнал: %s\n' "$backup"
+}
+
+on_exit() {
+  local rc=$?
+  trap - EXIT INT TERM
+  if (( rc != 0 )) && [[ -n ${backup:-} && ${rollback_enabled:-no} == yes ]]; then
+    rollback_preflight || true
+  elif (( rc != 0 )) && [[ -n ${backup:-} ]]; then
+    printf 'Сбой после запуска установщика GoWave. Автооткат не выполняется; резервная папка: %s\n' "$backup" >&2
+  fi
+  [[ -z ${tmp:-} ]] || rm -rf -- "$tmp"
+  exit "$rc"
+}
+
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
   sudo bash gowave-pro.sh         Установка на чистый VPS
   bash gowave-pro.sh --check     Проверка VPS без установки
+  bash gowave-pro.sh --check-dns PANEL SUB VPS_IP [VPS_IP_2]  Проверка A/AAAA
   sudo bash gowave-pro.sh --check-replace  Предпросмотр замены, без изменений
   sudo bash gowave-pro.sh --replace-panels Чистая установка вместо распознанных панелей
+  sudo bash gowave-pro.sh --test-renewal  Пробное продление только сертификата GoWave
   bash gowave-pro.sh --help      Справка
 
 Для Debian 12 и Ubuntu 24.04. Нужны два DNS-имени этого VPS
@@ -23,6 +154,23 @@ HELP
 case "${1:-}" in
   -h|--help) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; usage; exit 0 ;;
   --check) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; mode=check ;;
+  --check-dns)
+    [[ $# -ge 4 && $# -le 5 ]] || die 'Укажите PANEL SUB VPS_IP [VPS_IP_2].'
+    command -v timeout >/dev/null && command -v python3 >/dev/null || die 'Нужны timeout и python3.'
+    shift
+    check_dns_plan "$@" || die 'Проверка DNS не пройдена.'
+    exit 0 ;;
+  --test-renewal)
+    [[ $# -eq 1 ]] || die 'Лишние аргументы.'
+    (( EUID == 0 )) || die 'Запустите проверку сертификата с sudo.'
+    command -v certbot >/dev/null || die 'Certbot не установлен.'
+    [[ -f /opt/gowave/.env && ! -L /opt/gowave/.env ]] || die 'Конфигурация GoWave не найдена.'
+    lineage=$(awk 'index($0,"PANEL_DOMAIN=")==1 {print substr($0,14); exit}' /opt/gowave/.env)
+    [[ $lineage =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+$ &&
+       -f /etc/letsencrypt/renewal/$lineage.conf ]] || die 'Стандартный сертификат GoWave не найден.'
+    certbot renew --dry-run --cert-name "$lineage" --non-interactive ||
+      die "Пробное продление $lineage не прошло."
+    exit 0 ;;
   --check-replace) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; mode=check_replace ;;
   --replace-panels) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; mode=replace ;;
   '') [[ $# -eq 0 ]] || die 'Лишние аргументы.'; mode=install ;;
@@ -44,6 +192,14 @@ esac
 for cmd in curl ss systemctl mktemp sha256sum python3; do
   command -v "$cmd" >/dev/null || die "Не найдена команда $cmd."
 done
+rollback_enabled=no
+backup=''
+tmp=''
+unset GW_PRO_PANEL GW_PRO_SUB
+if [[ $mode == install || $mode == replace ]]; then
+  command -v flock >/dev/null && command -v timeout >/dev/null || die 'Нужны flock и timeout.'
+  lock_installer
+fi
 state=$(systemctl is-system-running 2>/dev/null || true)
 case "$state" in
   running|degraded) ;;
@@ -61,7 +217,7 @@ replacement_plan() {
       paths+=("$p"); found=1
     fi
   done
-  for u in x-ui gowave gowave-node remnanode gowave-update.path; do
+  for u in gowave-update.path x-ui gowave gowave-node remnanode; do
     if systemctl cat "$u" >/dev/null 2>&1; then
       units+=("$u"); found=1
     fi
@@ -152,12 +308,12 @@ archive_path() {
   local p=$1
   [[ -e "$p" || -L "$p" ]] || return 0
   install -d -m 0700 -- "$backup$(dirname -- "$p")"
-  mv -T -- "$p" "$backup$p"
   printf '%s\n' "$p" >>"$backup/moved-paths.txt"
+  mv -T -- "$p" "$backup$p"
 }
 
 prepare_replacement() {
-  local p u id state
+  local p u id state active
   backup=$(mktemp -d -- /root/gowave-replaced.XXXXXXXX)
   chmod 0700 "$backup"
   printf 'Резервная папка: %s\n' "$backup"
@@ -170,16 +326,30 @@ prepare_replacement() {
     cp -a -- /etc/nginx "$backup/nginx-original" ||
       die 'Не удалось сохранить конфигурацию Nginx, установка не начата.'
   fi
+  printf '%s\n' preflight >"$backup/phase"
+  for u in "${units[@]}"; do
+    state=$(systemctl is-enabled "$u" 2>/dev/null || true)
+    active=$(systemctl is-active "$u" 2>/dev/null || true)
+    printf '%s\t%s\t%s\n' "$u" "${state:-unknown}" "${active:-unknown}" >>"$backup/unit-state.tsv"
+  done
+  if systemctl is-active --quiet nginx; then : >"$backup/nginx-was-active"; fi
   if (("${#containers[@]}")); then
     docker inspect "${containers[@]}" >"$backup/docker-inspect.json" ||
       die 'Не удалось сохранить метаданные контейнеров, установка не начата.'
+    docker inspect -f '{{.Id}} {{if .HostConfig.RestartPolicy.Name}}{{.HostConfig.RestartPolicy.Name}}{{else}}no{{end}} {{.HostConfig.RestartPolicy.MaximumRetryCount}} {{.State.Running}}' "${containers[@]}" |
+      awk 'BEGIN{OFS="\t"} NF==4 {print $1,$2,$3,$4}' >"$backup/docker-state.tsv"
+    [[ $(wc -l <"$backup/docker-state.tsv") -eq ${#containers[@]} ]] ||
+      die 'Не удалось сохранить состояния Docker, замена не начата.'
+  fi
+  rollback_enabled=yes
+  printf '%s\n' taking-offline >"$backup/phase"
+  if (("${#containers[@]}")); then
     # Existing containers, images, databases and volumes stay on disk.
     docker update --restart=no "${containers[@]}" >/dev/null || die "Не удалось отключить автозапуск контейнеров. Копии: $backup"
     docker stop "${containers[@]}" >/dev/null || die "Не удалось остановить контейнеры. Копии: $backup"
   fi
   for u in "${units[@]}"; do
     state=$(systemctl is-enabled "$u" 2>/dev/null || true)
-    printf '%s\t%s\n' "$u" "$state" >>"$backup/enable-state.txt"
     systemctl stop "$u" || die "Не удалось остановить $u. Копии: $backup"
     if [[ $state == enabled || $state == enabled-runtime ]]; then
       systemctl disable "$u" >/dev/null || die "Не удалось отключить $u. Копии: $backup"
@@ -198,6 +368,7 @@ prepare_replacement() {
     archive_path "$p"
   done
   if [[ -f /etc/nginx/nginx.conf ]]; then
+    : >"$backup/nginx-main-changed"
     sed -i \
       -e '\#^include /etc/nginx/gowave-stream\.conf;$#d' \
       -e '\#^stream { include /etc/nginx/stream-enabled/\*\.conf; }$#d' \
@@ -254,12 +425,25 @@ cat <<'PROMPT'
 Подготовьте два DNS-имени, указывающих на этот VPS:
   1. Панель + локальная нода, например panel.example.com (без CDN).
   2. Подписки и TLS-транспорты, например sub.example.com (без CDN).
-Домены нужно ввести в подсказках установщика GoWave.
+Домены вводятся в SSH. В режиме замены DNS проверяется до остановки старой панели.
 Он создаст администратора и покажет пароль один раз. Сохраните его.
 PROMPT
 if [[ $mode == replace ]]; then
   printf '%s\n' 'Старые VPN-службы остановятся; новая панель не импортирует пользователей или ключи.' \
     'Операция только для выделенного VPN-сервера. Перед продолжением сделайте снимок VPS у провайдера.'
+  read -r -p 'Домен панели и ноды: ' GW_PRO_PANEL || die 'Домен не введён.'
+  read -r -p 'Домен подписок: ' GW_PRO_SUB || die 'Домен не введён.'
+  read -r -p 'Публичный IP VPS (если есть A и AAAA, два адреса через пробел): ' -a gw_ips ||
+    die 'IP VPS не введён.'
+  [[ ${#gw_ips[@]} -ge 1 && ${#gw_ips[@]} -le 2 ]] || die 'Укажите один или два IP VPS.'
+  GW_PRO_PANEL=${GW_PRO_PANEL,,}
+  GW_PRO_PANEL=${GW_PRO_PANEL%.}
+  GW_PRO_SUB=${GW_PRO_SUB,,}
+  GW_PRO_SUB=${GW_PRO_SUB%.}
+  [[ $GW_PRO_PANEL != *. && $GW_PRO_SUB != *. ]] || die 'Лишняя точка в имени домена.'
+  check_dns_plan "$GW_PRO_PANEL" "$GW_PRO_SUB" "${gw_ips[@]}" ||
+    die 'Проверка DNS не пройдена, старая панель не тронута.'
+  export GW_PRO_PANEL GW_PRO_SUB
   read -r -p 'Для подтверждения напишите REPLACE VPN PANELS: ' answer || die 'Нет подтверждения.'
   [[ $answer == 'REPLACE VPN PANELS' ]] || { printf 'Отменено.\n'; exit 0; }
 else
@@ -268,7 +452,10 @@ else
 fi
 
 tmp=$(mktemp -d -- /tmp/gowave-pro.XXXXXXXX)
-trap 'rm -rf -- "$tmp"' EXIT
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+phase_print 'Загружаю и сверяю закреплённые файлы GoWave.' 
 base='https://raw.githubusercontent.com/aaaSaZaN/gowave/644e7af88d21449ea6d6be061c3bfb1fd005a571'
 for name in install.sh install-extended.sh; do
   curl -q --proto '=https' --proto-redir '=https' -fLsS \
@@ -398,6 +585,11 @@ replace('{name: $name, inbounds: [$inbound]}', '{name: $name, inbounds: $inbound
 replace('    extended_configure_profile\n    extended_configure_host_and_squad\n    extended_configure_node',
         '    extended_configure_profile\n    gw_transport_ids\n    extended_configure_host_and_squad\n    gw_transport_hosts\n    extended_configure_node')
 if sys.argv[2] == "replace":
+    replace("    ask_domain\n", '    DOMAIN=${GW_PRO_PANEL:?}\n')
+    line = next((line for line in src.splitlines() if line.startswith("    SUB_DOMAIN=$(extended_ask_domain ")), "")
+    if not line:
+        raise SystemExit("Cannot find expected subscription domain prompt")
+    replace(line, '    SUB_DOMAIN=${GW_PRO_SUB:?}')
     # Archived Docker nodes remain stopped; use a distinct fresh subpage project.
     replace("images=$(docker ps -a --format", "images=$(docker ps --format")
     replace("name: gowave-subpage\n", "name: gowave-subpage-${GOWAVE_PRO_REPLACE_ID}\n")
@@ -406,15 +598,22 @@ GW_PY
 bash -n "$tmp/install-extended.sh"
 
 if [[ $mode == replace ]]; then
+  # DNS can change while the upstream files are fetched.
+  check_dns_plan "$GW_PRO_PANEL" "$GW_PRO_SUB" "${gw_ips[@]}" || die 'DNS изменился. Замена отменена.'
+  phase_print 'Сохраняю файлы и останавливаю старую панель.'
   prepare_replacement
   check_ports
+  printf '%s\n' upstream-starting >"$backup/phase"
+  rollback_enabled=no
 fi
+phase_print 'Запускаю штатный установщик GoWave.' 
 
 unset GOWAVE_ACTION GOWAVE_CHANNEL GOWAVE_VERSION
 bash "$tmp/install.sh" --stable --version v1.5.0 --lang ru --my-next-install-would-be-manual ||
   die "GoWave завершил установку с ошибкой. Не удаляйте данные. Старая конфигурация: ${backup:-не заменялась}. Лог: /var/log/gowave-install.log."
 
-nginx -t || die 'Проверка конфигурации Nginx не прошла.'
+phase_print 'Проверяю Nginx, локальную ноду, сертификаты и таймер продления.'
+nginx -t || die 'Проверка конфигурации Nginx не прошла.' 
 for unit in nginx gowave-node; do
   systemctl is-active --quiet "$unit" || die "Служба $unit не запущена."
 done
@@ -443,4 +642,5 @@ for key in PANEL_DOMAIN SUB_PUBLIC_DOMAIN; do
     die "Не прошла локальная проверка HTTPS для $host."
   printf 'HTTPS проверен: %s\n' "$host"
 done
-printf 'Nginx и локальная нода запущены. Адрес панели указан выше.\n'
+[[ -z $backup ]] || printf '%s\n' completed >"$backup/phase"
+printf 'Nginx и локальная нода запущены. Адрес панели указан выше.\n' 

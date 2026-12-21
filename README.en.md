@@ -37,6 +37,14 @@ sudo bash gowave-pro.sh --replace-panels
 
 For a read-only preview, run `sudo bash gowave-pro.sh --check-replace` separately. To confirm replacement, type `REPLACE VPN PANELS`. The script keeps previous files under `/root/gowave-replaced.*`, stops recognized services and containers, then starts a new GoWave installation with an empty database and a new admin. Users, VPN credentials and subscriptions are not migrated. Docker volumes and existing TLS certificates are not deleted; old containers are kept stopped. Replacement stops if the web server configuration is not recognized or Caddy/Apache is present.
 
+Before stopping the old panel, the script asks for both hostnames and the public VPS IP. If the VPS has both A and AAAA records, enter both IP addresses separated by a space. Both hostnames must resolve exclusively to the listed addresses. Run the same read-only DNS check separately with:
+
+```bash
+bash gowave-pro.sh --check-dns panel.example.com sub.example.com YOUR_VPS_IP
+```
+
+This checks responses from the VPS resolver, not external access to TCP 80/443. A host-wide lock rejects simultaneous runs of this installer. If stopping the old stack or freeing ports fails **before the upstream GoWave installer starts**, the script attempts to restore files and the previous service and container states. The backup directory's `phase` file records the checkpoint and outcome. Once the upstream installer starts, full automatic rollback is not attempted; use a VPS snapshot.
+
 ## What gets configured
 
 - GoWave with SQLite, a local node, Nginx and the subscription page.
@@ -51,7 +59,7 @@ For a read-only preview, run `sudo bash gowave-pro.sh --check-replace` separatel
 | Domain validation fails | DNS, disabled CDN proxying and public access to TCP 80. |
 | Nginx does not start | `sudo nginx -t` and `sudo journalctl -u nginx -n 50`. |
 | The node does not start | `sudo journalctl -u gowave-node -n 50`. |
-| Check certificate renewal | `systemctl list-timers --all 'certbot*'` and `sudo certbot renew --dry-run`. |
+| Check certificate renewal | `systemctl list-timers --all 'certbot*'` and `sudo bash gowave-pro.sh --test-renewal` (GoWave lineage only). |
 
 Do not delete the panel data if installation fails. Replacement does not migrate data. If it fails after stopping the old panel, keep the backup directory and restore the VPS snapshot for a full rollback. Replacement has not been tested on a live VPS.
 
@@ -60,3 +68,7 @@ Do not delete the panel data if installation fails. Replacement does not migrate
 This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets GoWave **v1.5.0**. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Syntax and configuration generation are checked separately; a full VPS deployment and real client connections have not been verified. Start with a test server.
 
 Additional VPS nodes and KotFeth routing rules are not included. The latter requires the original export. Remove passwords, tokens and subscription URLs before sharing logs.
+
+## Design reference
+
+[gowave-auto-nginx](https://github.com/satanmaker/gowave-auto-nginx/tree/fe5964a52ec4d2fd003fd02858fb2acdfd006938) inspired the early DNS checks, mutation lock, recovery checkpoints and scoped certificate-renewal test. These are independently implemented without importing its modules. This installer does not add remote SSH, replace the system resolver or firewall using the reference project, or submit VPS addresses to external diagnostic services.
