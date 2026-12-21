@@ -41,7 +41,7 @@ The subscription routing choices are default, all traffic via VPN, private netwo
 
 **Named Happ profiles in 3x-ui.** Select `5` in the routing menu: RoscomVPN DEFAULT/WHITELIST, PinRouting DEFAULT/WHITELIST/BASIC and Happ selective VPN (Kemko). The installer downloads only the selected profile and checks its SHA-256 before installation. It is included in the Happ subscription; the Mihomo subscription keeps its defaults.
 
-If public setup fails or SSH-only mode is selected, the panel remains available over SSH. Keep complete admin and subscription URLs and passwords private. Diagnostics, backup commands and `--replace-panels` still apply only to GoWave.
+If public setup fails or SSH-only mode is selected, the panel remains available over SSH. Keep complete admin and subscription URLs and passwords private. Use `--status-3xui` for 3x-ui diagnostics. Backup commands and `--replace-panels` still apply only to GoWave.
 
 **REALITY compatibility.** The new profiles use the built-in `chrome` fingerprint and do not lower `Min Client Ver`. See the [3x-ui REALITY guide](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/docs/content/docs/en/config/reality.mdx).
 
@@ -153,6 +153,8 @@ sudo bash gowave-pro.sh --prepare-restore /var/backups/gowave-pro/ARCHIVE_NAME.t
 Developer smoke tests: `python3 test-operator.py` and `python3 test-install-profiles.py`, `python3 test-cheburcheck.py`. They run offline without installing GoWave or touching a VPS.
 
 GitHub Actions checks installer syntax, routing, diagnostics, backups and IP lookup on pushes and pull requests to `main`. These tests do not install GoWave or contact a VPS or Cheburcheck.
+
+3x-ui diagnostics: `sudo bash gowave-pro.sh --status-3xui` (add `--json` for JSON). Downloads a checksum-pinned module and checks local services, sockets and Nginx configuration without restarting services. Does not check DNS, external connectivity, certificate expiry or VPN traffic. Does not print credentials, subscription URLs or the panel address.
 
 ## Troubleshooting
 

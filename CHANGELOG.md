@@ -6,6 +6,11 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 3x-ui 1.1.2 · Диагностика / Diagnostics
+
+- `--status-3xui [--json]` разделяет проверки панели, подписок, Nginx, портов и таймера продления. Вывод не содержит паролей, доменов или приватных ссылок.
+- Added local text/JSON checks without reinstalling. Tested SSH-only, HTTPS, and partially configured gateway cases offline. No live VPS test.
+
 ## 2026-12-21 · 3x-ui 1.1.1: длинные домены и каталог Happ / Long domains and Happ catalog
 
 - Исправлена проверка Nginx для двух длинных имён. Мастер отдельно показывает этапы установки пакетов, проверки HTTP, выпуска сертификата и настройки подписок.

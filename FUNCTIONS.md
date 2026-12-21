@@ -147,3 +147,5 @@
 | `gw_bind_mihomo_template()` | Создаёт или находит именованный шаблон Mihomo, записывает YAML, назначает шаблон активному правилу Mihomo и проверяет результат через API панели. / Saves a named template, binds it to the Mihomo response rule and reads it back through the panel API. |
 
 Модуль 3x-ui 1.1.1: `xuiChooseCatalog` предлагает именованный каталог Happ, `xuiReadCatalog` проверяет закреплённый JSON, `xuiEncodeCatalog` формирует заголовок подписки. `xuiHTTPSHTTP01Config` учитывает длинные домены в Nginx; `xuiRenderGateway` сохраняет это при переходе на TLS.
+
+`--status-3xui [--json]` запускает проверенную сборку модуля в режиме локального отчёта. / Runs the verified module in local-report mode. Nonzero exit means a failed check or unavailable diagnostics.

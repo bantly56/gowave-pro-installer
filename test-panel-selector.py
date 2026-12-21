@@ -43,6 +43,31 @@ run_packaged_3xui
             code=current
             ok=arch!='riscv64' and result=='ok'
             assert (out.returncode==0)==ok and ('module-fixture-' in out.stdout)==ok,out
+with tempfile.TemporaryDirectory() as d:
+    from shlex import quote
+    import re
+    fixture = '#!/bin/bash\nprintf "%s\\n" "$@"\nexit 17'
+    expected = hashlib.sha256((fixture + '\n').encode()).hexdigest()
+    current = code
+    code = re.sub(r'digest=[A-Za-z0-9_]+', f'digest={expected}', code)
+    out = run(f"""
+tmp={quote(d)}
+fixture={quote(fixture)}
+uname() {{ echo x86_64; }}
+curl() {{
+  while (($#)); do
+    if [[ $1 == -o ]]; then shift; printf '%s\\n' "$fixture" > "$1"; return; fi
+    shift
+  done
+  return 7
+}}
+run_packaged_3xui --status --json
+""")
+    code = current
+    assert out.returncode == 17 and out.stdout.splitlines() == ['--status', '--json'], out
+    assert 'Установка 3x-ui' not in out.stderr, out
+print('PASS: the checksum-verified module receives diagnostic flags and preserves its exit status.')
+
 print('PASS: GoWave default, 3x-ui, invalid input, cancel, EOF, both architectures, unsupported CPU, bad hash and failed download.')
 
 # Exercise the real entry point with a terminal, not only isolated functions.

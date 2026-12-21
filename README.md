@@ -43,7 +43,7 @@ curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main
 
 **Готовые профили Happ в 3x-ui.** Выберите `5` в меню маршрутизации: доступны RoscomVPN DEFAULT/WHITELIST, PinRouting DEFAULT/WHITELIST/BASIC и Happ selective VPN (Kemko). Мастер загружает только выбранный профиль и сверяет SHA-256 до установки. Правила идут в персональную подписку Happ; Mihomo остаётся штатным.
 
-Если публичная настройка завершилась ошибкой или выбран режим только SSH, доступ к панели остаётся по SSH. Не публикуйте полный адрес панели, пароли и подписки. Диагностика, резервные копии и `--replace-panels` относятся только к GoWave.
+Если публичная настройка завершилась ошибкой или выбран режим только SSH, доступ к панели остаётся по SSH. Не публикуйте полный адрес панели, пароли и подписки. Для 3x-ui используйте `--status-3xui`. Резервные копии и `--replace-panels` относятся только к GoWave.
 
 **Совместимость REALITY.** Профили используют штатный `chrome` и не занижают `Min Client Ver`. Используйте клиент, поддерживающий требования текущего ядра; [описание REALITY в 3x-ui](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/docs/content/docs/en/config/reality.mdx).
 
@@ -155,6 +155,8 @@ sudo bash gowave-pro.sh --prepare-restore /var/backups/gowave-pro/ИМЯ_АРХ�
 Офлайн-проверки для разработчиков: `python3 test-operator.py` и `python3 test-install-profiles.py`, `python3 test-cheburcheck.py`. Тесты не устанавливают GoWave и не обращаются к VPS.
 
 Синтаксис установщика, маршрутизация, диагностика, резервные копии и проверка IP автоматически тестируются в GitHub Actions при коммитах в `main` и pull request в эту ветку. Тесты не устанавливают GoWave и не обращаются к VPS или Cheburcheck.
+
+Диагностика 3x-ui: `sudo bash gowave-pro.sh --status-3xui` (для JSON добавьте `--json`). Команда загружает проверенный модуль, проверяет локальные службы, порты и настройки Nginx и не перезапускает службы. Не проверяет DNS, доступ снаружи, срок сертификата или VPN-трафик. Пароли, ссылки подписки и адрес панели не выводит.
 
 ## Если что-то пошло не так
 
