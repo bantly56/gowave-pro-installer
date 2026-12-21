@@ -80,6 +80,7 @@
 | `status_node_firewall()` | Проверяет активное правило nftables для порта 2222, не выводя конфигурацию. / Checks the active nftables guard for port 2222 without exposing the configuration. |
 | `runtime_app_port()` | Читает и проверяет порт панели без исполнения файла окружения. / Reads and validates the panel port without sourcing the environment file. |
 | `fetch_verified_bootstrap()` | Скачивает только по HTTPS, сверяет закреплённый хеш и проверяет синтаксис. / Downloads over HTTPS and verifies both the pinned digest and shell syntax. |
+| `run_packaged_preflight()` | Проверяет SHA-256 готового Linux-модуля и запускает его до изменений служб. / Verifies the pinned Linux module digest and runs it before changing services. |
 | `prepare_verified_bootstraps()` | Готовит проверенный установщик ноды и, если нужен, Docker до остановки сервисов. / Prepares verified node and optional Docker bootstraps before stopping services. |
 | `status_renew_timer()` | Считает проверку успешной, если активен один из таймеров Certbot. / Accepts either active systemd renewal timer. |
 | `status_report()` | Собирает локальные проверки в текст или JSON; ненулевой выход при сбое. / Emits a text or JSON report and exits nonzero on failures. |

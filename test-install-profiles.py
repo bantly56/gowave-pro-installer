@@ -336,4 +336,50 @@ extended_wait_https() { :; }
     assert build_cover(unrelated).returncode == 1
     assert (unrelated / "index.html").read_text() == "keep this"
 
+    # Only the public loader is tested here; the release source stays private.
+    import hashlib
+    loader = script[script.index("run_packaged_preflight() {"):script.index("prepare_verified_bootstraps() {")]
+    good_asset = t / "fake-preflight"
+    good_asset.write_text('#!/bin/sh\ntest "$1" = check && printf "%s\\n" "$1" > "$GATE_LOG"\n')
+    digest = hashlib.sha256(good_asset.read_bytes()).hexdigest()
+    import re
+    loader = re.sub(r"digest=[0-9a-f]{64}", "digest=" + digest, loader)
+    gate_sh = r"""
+set -euo pipefail
+tmp=$TARGET
+die(){ printf '%s\n' "$*" >&2; exit 1; }
+uname(){ printf '%s\n' "$FAKE_ARCH"; }
+curl(){
+    local out='' url=''
+    while (($#)); do
+        if [[ $1 == -o ]]; then out=$2; shift 2; else url=$1; shift; fi
+    done
+    printf '%s\n' "$url" >"$DOWNLOAD_LOG"
+    case "$CASE" in network) return 22 ;; esac
+    cp -- "$SOURCE_ASSET" "$out"
+    case "$CASE" in corrupt) printf 'x' >>"$out" ;; esac
+}
+""" + loader + "\nrun_packaged_preflight\n"
+    for arch, scenario, expected, suffix in (
+        ("x86_64", "good", 0, "amd64"), ("aarch64", "good", 0, "arm64"),
+        ("x86_64", "corrupt", 1, "amd64"), ("x86_64", "network", 1, "amd64"),
+        ("riscv64", "good", 1, None),
+    ):
+        gate_log = t / "gate.log"
+        url_log = t / "url.log"
+        gate_log.unlink(missing_ok=True)
+        url_log.unlink(missing_ok=True)
+        result = subprocess.run(["bash","-c",gate_sh], capture_output=True, text=True, timeout=5,
+            env={**os.environ,"TARGET":str(t),"SOURCE_ASSET":str(good_asset),"GATE_LOG":str(gate_log),
+                 "DOWNLOAD_LOG":str(url_log),"FAKE_ARCH":arch,"CASE":scenario})
+        assert result.returncode == expected, result
+        assert gate_log.exists() == (expected == 0)
+        if suffix:
+            assert url_log.read_text().strip().endswith("/gowave-preflight-linux-" + suffix)
+        else:
+            assert not url_log.exists()
+    assert script.rindex("run_packaged_preflight\n") < script.rindex("  prepare_replacement\n")
+    for args in (["--help"], ["--list-routing-profiles"]):
+        assert subprocess.run(["bash",str(root/"gowave-pro.sh"),*args],capture_output=True,timeout=5).returncode == 0
+
 print("PASS: public-IPv4 domain generation, Happ presets, SRR isolation, resource settings and private final receipt.")

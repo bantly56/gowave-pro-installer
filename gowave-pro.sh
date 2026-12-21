@@ -948,6 +948,24 @@ fetch_verified_bootstrap() {
     sh -n "$out" || die "Не удалось получить или проверить закреплённый установщик: ${out##*/}."
 }
 
+run_packaged_preflight() {
+  local asset digest arch
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64; digest=88e33a09183043deb476841008141c239920da029d1b431c0d1e8a68f2c04a73 ;;
+    aarch64|arm64) arch=arm64; digest=a3a874b1c01f3040edda94ec6e9a6d7cd34e707c802a83c6700be2012f269a31 ;;
+    *) die 'Готовая сборка поддерживает Linux amd64 и arm64.' ;;
+  esac
+  asset="$tmp/gowave-preflight-linux-$arch"
+  curl -q --proto '=https' --proto-redir '=https' -fLsS \
+    --connect-timeout 15 --max-time 120 --max-filesize 10485760 --retry 2 -o "$asset" \
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/preflight-v1.0.0/gowave-preflight-linux-$arch" ||
+    die 'Не удалось скачать готовую проверку сервера.'
+  printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
+    die 'Контрольная сумма готовой сборки не совпала. Ничего не запускаю.'
+  chmod 0700 -- "$asset" && "$asset" check ||
+    die 'Предварительная проверка сборкой не пройдена. Текущие службы не остановлены.'
+}
+
 prepare_verified_bootstraps() {
   GW_PRO_NODE_BOOTSTRAP=$tmp/gowave-node-bootstrap.sh
   fetch_verified_bootstrap \
@@ -1656,6 +1674,8 @@ installer.write_text(code, encoding="utf-8")
 GW_RESOURCE_PROFILE
 bash -n "$tmp/install.sh"
 open_install_receipt
+phase_print 'Запускаю готовый модуль предварительной проверки.'
+run_packaged_preflight
 phase_print 'Проверяю закреплённые установщики Docker и ноды.'
 prepare_verified_bootstraps
 

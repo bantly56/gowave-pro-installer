@@ -6,6 +6,12 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-21 · Готовый модуль проверки / Compiled preflight module
+
+- Перед установкой и переустановкой проверяются владелец и права системных путей GoWave, символические ссылки и свободное место. / Installation and replacement now check ownership, permissions, symlinks and free space.
+- Прежняя команда сама скачивает сборку для Linux amd64 или arm64, сверяет закреплённый SHA-256 и останавливается при ошибке до отключения служб. / The existing command downloads an amd64 or arm64 build, verifies the pinned SHA-256, and aborts before stopping services on failure.
+- `--check`, `--status` и `--help` модуль не скачивают. В релизе только готовые файлы, без исходников модуля. / Check-only, status and help do not download the module. Releases contain built assets, not the module source.
+
 ## 2026-12-21 · Усиление защиты / Installer hardening
 
 - **Что изменилось / Changed:** закреплены установщики Docker и ноды; виртуальные хосты GoWave не пишут журнал доступа; новый профиль блокирует приватные сети. / Pins both bootstraps, disables GoWave vhost access logs and blocks private networks in new profiles.
