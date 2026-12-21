@@ -145,3 +145,5 @@
 | `emit_happ_helper()` | Возвращает общий валидатор Happ для установки и предварительной проверки. / Provides the shared Happ validator for installation and dry validation. |
 | `select_mihomo_template()` | Показывает независимый выбор Mihomo, скачивает только выбранный YAML CatFeth по закреплённой ревизии и сверяет SHA-256. / Offers an independent Mihomo selection and verifies the selected pinned YAML. |
 | `gw_bind_mihomo_template()` | Создаёт или находит именованный шаблон Mihomo, записывает YAML, назначает шаблон активному правилу Mihomo и проверяет результат через API панели. / Saves a named template, binds it to the Mihomo response rule and reads it back through the panel API. |
+
+Модуль 3x-ui 1.1.1: `xuiChooseCatalog` предлагает именованный каталог Happ, `xuiReadCatalog` проверяет закреплённый JSON, `xuiEncodeCatalog` формирует заголовок подписки. `xuiHTTPSHTTP01Config` учитывает длинные домены в Nginx; `xuiRenderGateway` сохраняет это при переходе на TLS.

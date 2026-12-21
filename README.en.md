@@ -39,6 +39,8 @@ After HTTPS succeeds, the installer creates **VLESS REALITY**, **VLESS WebSocket
 
 The subscription routing choices are default, all traffic via VPN, private networks direct, and private networks plus `.ru/.su/.рф` domains direct. Import the **subscription**, not an individual transport URL, to use these rules. Do not select `DIRECT` in the Mihomo `PROXY` group when all traffic should use the VPN. The choices do not modify Xray server-side rules. GoWave's Mihomo templates are not imported directly into 3x-ui.
 
+**Named Happ profiles in 3x-ui.** Select `5` in the routing menu: RoscomVPN DEFAULT/WHITELIST, PinRouting DEFAULT/WHITELIST/BASIC and Happ selective VPN (Kemko). The installer downloads only the selected profile and checks its SHA-256 before installation. It is included in the Happ subscription; the Mihomo subscription keeps its defaults.
+
 If public setup fails or SSH-only mode is selected, the panel remains available over SSH. Keep complete admin and subscription URLs and passwords private. Diagnostics, backup commands and `--replace-panels` still apply only to GoWave.
 
 **REALITY compatibility.** The new profiles use the built-in `chrome` fingerprint and do not lower `Min Client Ver`. See the [3x-ui REALITY guide](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/docs/content/docs/en/config/reality.mdx).
