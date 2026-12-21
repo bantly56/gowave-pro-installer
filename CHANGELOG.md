@@ -4,6 +4,11 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Автопроверки / Continuous integration
+
+- **Что добавлено / Added:** GitHub Actions проверяет синтаксис Bash и запускает три офлайн-набора тестов при изменениях в `main` и в запросах на слияние. / Runs Bash syntax and all three offline test suites on pushes and pull requests to `main`.
+- **Что не делает / Limits:** не разворачивает панель и не обращается к VPS или API Cheburcheck. / Does not deploy the panel or contact any VPS or the Cheburcheck API.
+
 ## 2026-12-21 · Предпросмотр маршрутизации / Routing preview
 
 - **Что добавлено / Added:** общий список Happ и Mihomo, офлайн-проверка локального экспорта Happ и вывод размера заголовка без раскрытия его содержимого. / Combined catalog and offline Happ export validation with redacted header-size reporting.

@@ -1,5 +1,7 @@
 # GoWave Pro Installer
 
+[![Offline tests](https://github.com/bantly56/gowave-pro-installer/actions/workflows/offline.yml/badge.svg?branch=main)](https://github.com/bantly56/gowave-pro-installer/actions/workflows/offline.yml)
+
 **Панель, нода и подписки за Nginx. Один скрипт, два домена, четыре транспорта.**
 
 [English](README.en.md) · [Скрипт](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [Что изменилось](CHANGELOG.md) · [Функции](FUNCTIONS.md)
@@ -136,6 +138,8 @@ sudo bash gowave-pro.sh --prepare-restore /var/backups/gowave-pro/ИМЯ_АРХ�
 - **Проверка архива** сверяет контрольную сумму, состав и SQLite. Она не устанавливает и не восстанавливает панель. Для отдельной распаковки уже проверенных файлов используйте `--prepare-restore`: он создаёт приватную папку `restore-*` и не подменяет рабочие файлы. Это не полный снимок VPS: закрытые ключи сертификатов, Docker-тома и удалённые ноды не входят.
 
 Офлайн-проверки для разработчиков: `python3 test-operator.py` и `python3 test-install-profiles.py`, `python3 test-cheburcheck.py`. Тесты не устанавливают GoWave и не обращаются к VPS.
+
+Синтаксис установщика, маршрутизация, диагностика, резервные копии и проверка IP автоматически тестируются в GitHub Actions при коммитах в `main` и pull request в эту ветку. Тесты не устанавливают GoWave и не обращаются к VPS или Cheburcheck.
 
 ## Если что-то пошло не так
 

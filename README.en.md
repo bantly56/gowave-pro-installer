@@ -1,5 +1,7 @@
 # GoWave Pro Installer
 
+[![Offline tests](https://github.com/bantly56/gowave-pro-installer/actions/workflows/offline.yml/badge.svg?branch=main)](https://github.com/bantly56/gowave-pro-installer/actions/workflows/offline.yml)
+
 **Panel, node and subscriptions behind Nginx. One script, two hostnames, four transports.**
 
 [Русский](README.md) · [Installer](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [Changelog](CHANGELOG.md) · [Function reference](FUNCTIONS.md)
@@ -136,6 +138,8 @@ sudo bash gowave-pro.sh --prepare-restore /var/backups/gowave-pro/ARCHIVE_NAME.t
 - **Verification** checks the digest, archive contents and SQLite database. It neither installs nor restores anything. Use `--prepare-restore` to unpack verified copies into a private `restore-*` directory without overwriting live files. This is not a full VPS image: TLS private keys, Docker volumes and remote nodes are excluded.
 
 Developer smoke tests: `python3 test-operator.py` and `python3 test-install-profiles.py`, `python3 test-cheburcheck.py`. They run offline without installing GoWave or touching a VPS.
+
+GitHub Actions checks installer syntax, routing, diagnostics, backups and IP lookup on pushes and pull requests to `main`. These tests do not install GoWave or contact a VPS or Cheburcheck.
 
 ## Troubleshooting
 
