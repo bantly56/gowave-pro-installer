@@ -1299,6 +1299,66 @@ def replace(old, new):
         raise SystemExit(f"Unexpected GoWave installer layout: {old[:85]!r}; refusing to run")
     src = src.replace(old, new)
 
+def patch_cover_site():
+    # Replace the template generator, not its attribution. No third-party
+    # cover content or generator is used by this wrapper.
+    head = "extended_stage_site() (\n"
+    end = "\nextended_wait_https() {"
+    if src.count(head) != 1 or src.count(end) != 1:
+        raise SystemExit("Unexpected upstream cover site layout")
+    start = src.index(head)
+    stop = src.index(end, start)
+    replace(src[start:stop], r'''extended_stage_site() (
+    local stage marker=gowave-pro-cover-v1
+    if [[ -e "$COVER_ROOT" || -L "$COVER_ROOT" ]]; then
+        if [[ ! -L "$COVER_ROOT" && -f "$COVER_ROOT/index.html" && ! -L "$COVER_ROOT/index.html" &&
+              -f "$COVER_ROOT/.gowave-cover" && ! -L "$COVER_ROOT/.gowave-cover" &&
+              $(cat "$COVER_ROOT/.gowave-cover") == "$marker" ]]; then
+            if have restorecon; then run restorecon -R "$COVER_ROOT"; fi
+            return 0
+        fi
+        die "$(t "Каталог $COVER_ROOT уже занят." "The directory $COVER_ROOT is already in use.")"
+    fi
+    info "$(t 'GoWave Pro · готовлю сайт проекта' 'GoWave Pro · preparing the project website')"
+    (umask 022; mkdir -p -- "$(dirname -- "$COVER_ROOT")") || die 'Не удалось создать каталог сайта.'
+    stage=$(mktemp -d -- "$COVER_ROOT.XXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    cat >"$stage/index.html" <<'GW_PRO_COVER'
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoWave Pro</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1417;--panel:#111f23;--mint:#9ae6bd;--muted:#aac2bd}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.5rem;background:radial-gradient(ellipse at 60% 0,#1b3736,transparent 58%),var(--bg);color:#effaf7;font:16px/1.5 system-ui,sans-serif}
+main{width:min(100%,42rem);border:1px solid #2e4845;border-radius:1.5rem;background:var(--panel);padding:clamp(2rem,7vw,4.5rem);box-shadow:0 2rem 6rem #0005}
+.mark{display:inline-flex;align-items:center;gap:.55rem;color:var(--mint);letter-spacing:.16em;font-size:.74rem;font-weight:700;text-transform:uppercase}
+.dot{width:.55rem;height:.55rem;border-radius:50%;background:var(--mint)}
+h1{font-size:clamp(2.8rem,8vw,5.25rem);line-height:1;letter-spacing:-.07em;margin:.9rem 0 1.15rem}
+h1 span{color:var(--mint)}
+p{color:var(--muted);max-width:28ch;margin:0}
+</style>
+</head>
+<body><main><div class="mark"><span class="dot" aria-hidden="true"></span> Project site</div>
+<h1>GoWave <span>Pro</span></h1>
+<p>Self-hosted. Built to run on your server.</p>
+</main></body>
+</html>
+GW_PRO_COVER
+    printf '%s\n' "$marker" >"$stage/.gowave-cover"
+    chmod 0755 "$stage"
+    chmod 0644 "$stage/index.html" "$stage/.gowave-cover"
+    mv -T -- "$stage" "$COVER_ROOT"
+    if have restorecon; then run restorecon -R "$COVER_ROOT"; fi
+)
+''')
+    replace("COVER_REV=4440c13ec6aaafc8e5528cdeb153f652f69f5380\n", "")
+
+patch_cover_site()
+
 # Avoid the upstream generic web-registration message in this automated mode.
 replace("\n    print_done\n    extended_summary\n", "\n")
 credential_line = next(line for line in src.splitlines() if

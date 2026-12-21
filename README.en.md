@@ -116,6 +116,7 @@ This checks responses from the VPS resolver, not external access to TCP 80/443. 
 
 ## What gets configured
 
+- Original GoWave Pro landing page on the main domain, served by Nginx. It needs no external template, JavaScript or assets.
 - GoWave with SQLite, a local node, Nginx and the subscription page.
 - A profile, four inbounds, public hosts on TCP 443 and the **Gowave Reality** squad. Assign the squad to a user in the panel and use that user's subscription URL.
 - A **Let's Encrypt** certificate covering both hostnames. Certbot obtains it via HTTP-01 and renews it via a systemd timer; Nginx reloads its configuration after renewal. Keep TCP 80 reachable.

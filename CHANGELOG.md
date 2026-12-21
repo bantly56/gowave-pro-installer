@@ -4,6 +4,11 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Сайт GoWave Pro / GoWave Pro landing page
+
+- **Что изменилось / Changed:** оригинальная статическая страница GoWave Pro и одноимённая строка в мастере вместо внешнего генератора сайта. / Adds a first-party static GoWave Pro page and installer phase message, replacing the external site generator.
+- **Проверено / Verified:** офлайн-проверка создания и повторного запуска, отказа от перезаписи чужого каталога и отсутствия загрузок. / Offline tests cover creation, repeat runs, refusal to overwrite an existing unrelated directory, and no downloads.
+
 ## 2026-12-21 · Данные входа в конце установки / End-of-install access details
 
 - **Что изменилось / Changed:** после проверки Nginx, ноды, HTTPS и автопродления один блок выводит сайт, панель, подписки и сгенерированные логин и пароль. / After health checks, one block prints the website, dashboard, subscription page and generated login credentials.

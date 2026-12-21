@@ -70,6 +70,7 @@
 | Функция | Назначение / Purpose |
 | --- | --- |
 | `runtime_domain()` | Читает только имя домена из конфигурации, не выполняя и не раскрывая её. / Reads one allowlisted domain setting without sourcing or disclosing the config. |
+| `extended_stage_site()` | Разворачивает локальную HTML-страницу GoWave Pro без скачивания внешних шаблонов. / Installs the local GoWave Pro HTML page without fetching external cover templates. |
 | `runtime_panel_path()` | Читает и проверяет только путь панели. / Reads and validates the dashboard path without sourcing its configuration. |
 | `open_install_receipt()` | Создаёт приватный канал для новых учётных данных без сохранения именованного файла. / Opens an unlinked, private handoff for fresh credentials. |
 | `print_install_receipt()` | После проверок выводит адреса и новые данные доступа только в текущий терминал. / Displays addresses and fresh access credentials only in the controlling terminal after checks. |

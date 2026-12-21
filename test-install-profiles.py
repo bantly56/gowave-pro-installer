@@ -275,4 +275,41 @@ print_install_receipt panel.example.org /random-path/ sub.example.org "$receipt_
             if slave is not None:
                 os.close(slave)
 
+    # Exercise the actual cover-stage replacement with an upstream-shaped stub.
+    cover_patch = heredoc("GW_PY")
+    cover_patch = cover_patch[:cover_patch.index("# Avoid the upstream generic")]
+    cover_src = t / "cover-input.sh"
+    cover_src.write_text("""COVER_REV=4440c13ec6aaafc8e5528cdeb153f652f69f5380
+extended_stage_site() (
+    curl https://example.invalid/never-download
+)
+
+extended_wait_https() { :; }
+""", encoding="utf-8")
+    subprocess.run(["python3", "-", str(cover_src)], input=cover_patch +
+                   'file.write_text(src, encoding="utf-8")\n', text=True, check=True)
+    subprocess.run(["bash", "-n", str(cover_src)], check=True)
+    wanted = t / "site"
+    def build_cover(path):
+        return subprocess.run(
+            ["bash", "-c", 'set -eu; source "$1"; COVER_ROOT=$2; '
+             't() { printf "%s" "$1"; }; have() { return 1; }; '
+             'die() { printf "%s\\n" "$*" >&2; exit 1; }; '
+             'info() { printf "%s\\n" "$*"; }; curl() { exit 44; }; '
+             'extended_stage_site', "_", str(cover_src), str(path)],
+            text=True, capture_output=True, timeout=5,
+        )
+
+    good = build_cover(wanted)
+    assert good.returncode == 0 and "GoWave Pro" in good.stdout, good
+    page = (wanted / "index.html").read_text()
+    assert "<title>GoWave Pro</title>" in page and "https://" not in page
+    assert (wanted / ".gowave-cover").read_text() == "gowave-pro-cover-v1\n"
+    assert build_cover(wanted).returncode == 0
+    unrelated = t / "unrelated"
+    unrelated.mkdir()
+    (unrelated / "index.html").write_text("keep this")
+    assert build_cover(unrelated).returncode == 1
+    assert (unrelated / "index.html").read_text() == "keep this"
+
 print("PASS: public-IPv4 domain generation, Happ presets, SRR isolation, resource settings and private final receipt.")
