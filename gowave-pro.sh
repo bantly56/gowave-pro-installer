@@ -479,6 +479,43 @@ fetch_happ_catalog_profile() {
     die 'Контрольная сумма профиля Happ не совпала. Службы не изменены.'
 }
 
+select_mihomo_template() {
+  local choice file digest
+  local base='https://raw.githubusercontent.com/CatFeth/mihomo-templates/4916a252891d9a73a20a8f3258518804c9eb2553/subscriptions-templates'
+  printf '%s\n' 'Шаблон подписки Mihomo (выбор Happ сохраняется отдельно):' \
+    '  1. Штатный шаблон GoWave (по умолчанию).' \
+    '  2. CatFeth Quantum Direct — остальное напрямую.' \
+    '  3. CatFeth Quantum Proxy — остальное через VPN.' \
+    '  4. CatFeth Quantum Direct iOS — вариант для Mihomo-совместимых приложений на iOS.'
+  read -r -p 'Выберите 1–4 [1]: ' choice || die 'Не удалось прочитать выбор Mihomo.'
+  GW_PRO_MIHOMO_NAME=''
+  GW_PRO_MIHOMO_FILE=''
+  case "${choice:-1}" in
+    1) ;;
+    2) GW_PRO_MIHOMO_NAME='CatFeth Quantum Direct'; file=q-direct.yaml
+       digest=b3be3c2ff8fd78db92a97e84509a1e3b01af2a1d5fcae316b2087d4dc147d144 ;;
+    3) GW_PRO_MIHOMO_NAME='CatFeth Quantum Proxy'; file=q-proxy.yaml
+       digest=faf32e83597dfc97c4128aad338cd11c9c635fd0ba3a34e4f9f7fa4c855049 ;;
+    4) GW_PRO_MIHOMO_NAME='CatFeth Quantum Direct iOS'; file=q-direct-ios.yaml
+       digest=77a5843e2eb1ec50a5f0bd6f27f1a80993be18497802d85990f874da9e13e9c8 ;;
+    *) die 'Неизвестный шаблон Mihomo.' ;;
+  esac
+  if [[ -n $GW_PRO_MIHOMO_NAME ]]; then
+    GW_PRO_MIHOMO_FILE="$tmp/gw-mihomo.yaml"
+    phase_print "Получаю шаблон $GW_PRO_MIHOMO_NAME у автора."
+    (umask 077; curl -q --proto '=https' -fsS --connect-timeout 10 --max-time 40 --retry 1 \
+      --max-filesize 65536 -o "$GW_PRO_MIHOMO_FILE" "$base/$file") ||
+      die 'Не удалось получить шаблон Mihomo. Службы не изменены.'
+    printf '%s  %s\n' "$digest" "$GW_PRO_MIHOMO_FILE" | sha256sum --check --status ||
+      die 'Контрольная сумма шаблона Mihomo не совпала. Службы не изменены.'
+    grep -qx 'proxies:' "$GW_PRO_MIHOMO_FILE" &&
+      grep -qx 'proxy-groups:' "$GW_PRO_MIHOMO_FILE" &&
+      grep -qx 'rules:' "$GW_PRO_MIHOMO_FILE" ||
+      die 'Полученный YAML не похож на шаблон Mihomo. Службы не изменены.'
+  fi
+  export GW_PRO_MIHOMO_FILE GW_PRO_MIHOMO_NAME
+}
+
 select_install_profiles() {
   local choice catalog_choice custom=''
   printf '%s\n' 'Профиль ресурсов панели:' \
@@ -1036,6 +1073,9 @@ if __name__ == "__main__":
 GW_HAPP_PROFILE
 )
 select_install_profiles
+select_mihomo_template
+mihomo_selected=no
+[[ -z $GW_PRO_MIHOMO_NAME ]] || mihomo_selected=yes
 phase_print 'Загружаю и сверяю закреплённые файлы GoWave.' 
 base='https://raw.githubusercontent.com/aaaSaZaN/gowave/644e7af88d21449ea6d6be061c3bfb1fd005a571'
 for name in install.sh install-extended.sh; do
@@ -1052,7 +1092,7 @@ ada7512e1b90fbee16085db1c081f9e7d8aff0993f89fa427c90a0faee274355  install.sh
 fb6a7c3157f51663c3a12ac2f156d42831bd7389db8292a47cefb8363ede88d0  install-extended.sh
 CHECKSUMS
 ) || die 'Контрольные суммы GoWave не совпали.'
-python3 - "$tmp/install-extended.sh" "$mode" "$GW_PRO_ROUTE_MODE" "$GW_PRO_DOMAIN_PRESET" <<'GW_PY'
+python3 - "$tmp/install-extended.sh" "$mode" "$GW_PRO_ROUTE_MODE" "$GW_PRO_DOMAIN_PRESET" "$mihomo_selected" <<'GW_PY'
 from pathlib import Path
 import json
 import sys
@@ -1202,6 +1242,49 @@ if sys.argv[3] != "default":
 extended_configure_api() {''')
     replace('    gw_transport_hosts\n    extended_configure_node',
             '    gw_transport_hosts\n    extended_configure_node\n    gw_apply_client_routing')
+if sys.argv[5] == "yes":
+    replace('extended_configure_api() {', r'''gw_bind_mihomo_template() {
+    local request template_id encoded
+    extended_api GET /subscription-settings
+    request=$(jq -ce --arg template "$GW_PRO_MIHOMO_NAME" '
+        .response | select(.uuid | type == "string" and length > 0) |
+        select(.responseRules.version == "1") |
+        select([.responseRules.rules[] | select(.enabled and .responseType == "MIHOMO")] | length == 1) |
+        {uuid, responseRules} |
+        (.responseRules.rules[] | select(.enabled and .responseType == "MIHOMO") |
+          .responseModifications.subscriptionTemplate) = $template' <<<"$EXT_API_BODY") ||
+        die 'Нужно одно активное правило Mihomo. Правила подписок не изменены.'
+
+    extended_api GET /subscription-templates
+    template_id=$(jq -er --arg name "$GW_PRO_MIHOMO_NAME" '
+        [.response.templates[] | select(.name == $name and .templateType == "MIHOMO")] |
+        if length == 0 then "" elif length == 1 then .[0].uuid else error("duplicate template") end' <<<"$EXT_API_BODY") ||
+        die 'Не удалось определить шаблон Mihomo.'
+    if [[ -z $template_id ]]; then
+        extended_api POST /subscription-templates "$(jq -nc --arg name "$GW_PRO_MIHOMO_NAME" '{name:$name,templateType:"MIHOMO"}')"
+        template_id=$(jq -er '.response.uuid | strings | select(length > 0)' <<<"$EXT_API_BODY") ||
+            die 'GoWave не вернул идентификатор шаблона Mihomo.'
+    else
+        jq -e --arg uuid "$template_id" '
+            .response.templates[] | select(.uuid == $uuid) | .templateType == "MIHOMO"' >/dev/null <<<"$EXT_API_BODY" ||
+            die 'Выбранный шаблон не относится к Mihomo.'
+    fi
+    encoded=$(base64 -w0 -- "$GW_PRO_MIHOMO_FILE")
+    extended_api PATCH /subscription-templates "$(jq -nc --arg uuid "$template_id" --arg data "$encoded"         '{uuid:$uuid,encodedTemplateYaml:$data}')"
+    jq -e --arg uuid "$template_id" --arg data "$encoded"         '.response.uuid == $uuid and .response.encodedTemplateYaml == $data' >/dev/null <<<"$EXT_API_BODY" ||
+        die 'GoWave не подтвердил содержимое шаблона. Правила подписок не изменены.'
+    extended_api PATCH /subscription-settings "$request"
+    extended_api GET /subscription-settings
+    jq -e --arg name "$GW_PRO_MIHOMO_NAME" '
+        [.response.responseRules.rules[] | select(.enabled and .responseType == "MIHOMO" and
+          .responseModifications.subscriptionTemplate == $name)] | length == 1' >/dev/null <<<"$EXT_API_BODY" ||
+        die 'Не удалось подтвердить выбранный шаблон в правиле подписки Mihomo.'
+    info "Шаблон $GW_PRO_MIHOMO_NAME записан в панель и выбран для подписок Mihomo."
+}
+
+extended_configure_api() {''')
+    replace('    gw_transport_hosts\n    extended_configure_node',
+            '    gw_transport_hosts\n    extended_configure_node\n    gw_bind_mihomo_template')
 file.write_text(src, encoding="utf-8")
 GW_PY
 bash -n "$tmp/install-extended.sh"

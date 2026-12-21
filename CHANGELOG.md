@@ -4,6 +4,12 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · CatFeth для Mihomo / CatFeth for Mihomo
+
+- **Независимый выбор при установке / Independent install-time choice:** штатный Mihomo или CatFeth Quantum Direct, Quantum Proxy, Quantum Direct iOS. Все прежние варианты Happ сохранены. / GoWave default or one of three CatFeth variants; existing Happ presets remain available.
+- **Настройка панели / Panel setup:** выбранный YAML скачивается у автора, сверяется по SHA-256 и сохраняется как именованный шаблон. Правило Mihomo использует его для обычных персональных подписок. / Fetches and verifies the selected YAML, saves a named template and binds it to ordinary Mihomo subscriptions.
+- **Авторы / Credits:** добавлены в обе версии README. / Credits added to both READMEs.
+
 ## 2026-12-21 · Каталог маршрутизации Happ / Named Happ catalog
 
 - **Что добавлено / Added:** RoscomVPN DEFAULT и WHITELIST, три варианта PinRouting и Happ selective VPN (Kemko). / Six named profiles selectable during installation.

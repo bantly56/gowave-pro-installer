@@ -107,3 +107,10 @@
 | `happ_catalog_list()` | Показывает доступные именованные профили и их назначение. / Lists named profiles with short descriptions. |
 | `happ_catalog_entry()` | По номеру возвращает закреплённый путь JSON и SHA-256. Не принимает произвольный URL. / Resolves a selection to a pinned JSON path and checksum, never to an arbitrary URL. |
 | `fetch_happ_catalog_profile()` | Скачивает только выбранный JSON по HTTPS, проверяет размер и хеш перед обычной проверкой формата Happ. / Fetches only the selected JSON over HTTPS and verifies size and checksum before Happ validation. |
+
+### Подписки Mihomo / Mihomo subscriptions
+
+| Функция | Назначение / Purpose |
+| --- | --- |
+| `select_mihomo_template()` | Показывает независимый выбор Mihomo, скачивает только выбранный YAML CatFeth по закреплённой ревизии и сверяет SHA-256. / Offers an independent Mihomo selection and verifies the selected pinned YAML. |
+| `gw_bind_mihomo_template()` | Создаёт или находит именованный шаблон Mihomo, записывает YAML, назначает шаблон активному правилу Mihomo и проверяет результат через API панели. / Saves a named template, binds it to the Mihomo response rule and reads it back through the panel API. |

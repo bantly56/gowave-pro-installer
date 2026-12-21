@@ -56,7 +56,20 @@ List profiles without installing: `bash gowave-pro.sh --list-happ-profiles`. The
 
 No verified public **KotFeth** export was found, so no unrelated profile uses that name. If you have the original export, use **Custom profile**.
 
-Only Happ gets the preset via the `routing` header on the ordinary personal subscription URL. Do not append a forced client-format suffix such as `/xray-json`. Refresh the subscription and reconnect. Server-side Xray routing and Mihomo, sing-box, Clash and Stash templates are not changed. Use a trusted export, because clients receive its DNS and geodata settings. The encoded header is limited to 7,600 bytes; invalid profiles are not applied.
+Only Happ gets these presets via the `routing` header on the ordinary personal subscription URL. Do not append a forced client-format suffix such as `/xray-json`. Refresh the subscription and reconnect. The Happ selection does not change server-side Xray routing or other clients’ templates. Use a trusted export, because clients receive its DNS and geodata settings. The encoded header is limited to 7,600 bytes; invalid profiles are not applied.
+
+### Separate Mihomo choice
+
+The installer has **a second menu**. Keep the GoWave default or pick **CatFeth Quantum Direct**, **Quantum Proxy**, or **Quantum Direct iOS**. Direct sends unmatched traffic directly, Proxy sends it through the VPN, and iOS is a Direct variant for Mihomo-based clients on iOS.
+
+The script fetches the selected YAML and saves a **named template under Subscriptions → Templates**. It then assigns it to the Mihomo response rule. Use the ordinary personal subscription URL without the explicit `/mihomo` suffix, which can bypass response rules. The Happ selection remains independent. The template uses the author's DNS configuration and remote rule sets.
+
+### Profile authors
+
+- **CatFeth** — Quantum Direct, Quantum Proxy, and Quantum Direct iOS.
+- **hydraponique** — RoscomVPN DEFAULT and WHITELIST.
+- **pincetgore** — PinRouting DEFAULT, WHITELIST, and BASIC.
+- **kemko** — Happ selective VPN.
 
 ## Clean replacement of an existing panel
 
