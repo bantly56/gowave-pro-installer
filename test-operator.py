@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Offline fixtures for GoWave diagnostic output and backup validation."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+root = Path(__file__).resolve().parent
+script = (root / "gowave-pro.sh").read_text(encoding="utf-8")
+subprocess.run(["bash", "-n", str(root / "gowave-pro.sh")], check=True)
+
+def execute(args, ok=True, **opts):
+    result = subprocess.run(args, text=True, capture_output=True, **opts)
+    assert (result.returncode == 0) == ok, (args, result.stderr, result.stdout)
+    return result.stdout
+
+with tempfile.TemporaryDirectory(prefix="gowave-fixture-") as directory:
+    fixture = Path(directory)
+    source = fixture / "source"
+    source.mkdir()
+    (source / "panel.env").write_text("API_TOKEN=fixture-secret-never-print\n")
+    db_path = source / "gowave.db"
+    db = sqlite3.connect(db_path)
+    assert db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    db.execute("PRAGMA wal_autocheckpoint=0")
+    db.execute("CREATE TABLE example (message TEXT)")
+    db.execute("INSERT INTO example VALUES ('committed-in-wal')")
+    db.commit()
+    assert (source / "gowave.db-wal").stat().st_size > 0
+    body = script.split("<<'GOWAVE_BACKUP'\n", 1)[1].split("\nGOWAVE_BACKUP", 1)[0]
+    body = body.replace('Path("/var/backups/gowave-pro")', f"Path({str(fixture / 'backups')!r})")
+    body = body.replace('Path("/opt/gowave/gowave.db")', f"Path({str(db_path)!r})")
+    body = body.replace('"/opt/gowave/.env"', repr(str(source / "panel.env")))
+    body = body.replace('if os.geteuid() != 0:', 'if False:')
+    body = body.replace('identity.st_uid != 0', 'identity.st_uid != os.geteuid()')
+    runner = fixture / "backup-fixture.py"
+    runner.write_text(body, encoding="utf-8")
+    msg = execute([sys.executable, str(runner), "create"])
+    assert "fixture-secret" not in msg
+    package = next((fixture / "backups").glob("*.tar.gz"))
+    assert package.stat().st_mode & 0o777 == 0o600
+    assert package.parent.stat().st_mode & 0o777 == 0o700
+    execute([sys.executable, str(runner), "verify", str(package)])
+    public = execute([sys.executable, str(runner), "prepare", str(package)])
+    assert "fixture-secret" not in public
+    prepared = next(package.parent.glob("restore-*"))
+    assert prepared.stat().st_mode & 0o777 == 0o700
+    assert (prepared / "panel.env").stat().st_mode & 0o777 == 0o600
+    assert (source / "panel.env").read_bytes() == (prepared / "panel.env").read_bytes()
+    with tarfile.open(package, "r:gz") as archive:
+        assert {"gowave.db","panel.env","manifest.json"} <= set(archive.getnames())
+        copied = fixture / "saved.db"
+        copied.write_bytes(archive.extractfile("gowave.db").read())
+    with sqlite3.connect(copied) as copy:
+        assert copy.execute("SELECT message FROM example").fetchone() == ("committed-in-wal",)
+    db.close()
+
+    bad = fixture / "bad.tar.gz"
+    bad.write_bytes(package.read_bytes()+b"changed")
+    Path(str(bad)+".sha256").write_text(Path(str(package)+".sha256").read_text())
+    execute([sys.executable, str(runner), "verify", str(bad)], ok=False)
+    injected = fixture / "injected.tar.gz"
+    with tarfile.open(injected, "w:gz") as archive:
+        entry=tarfile.TarInfo("../outside")
+        entry.size=1
+        archive.addfile(entry,io.BytesIO(b"x"))
+    Path(str(injected)+".sha256").write_text(hashlib.sha256(injected.read_bytes()).hexdigest())
+    execute([sys.executable, str(runner), "verify", str(injected)], ok=False)
+    execute([sys.executable, str(runner), "prepare", str(injected)], ok=False)
+    assert len(list(package.parent.glob("restore-*"))) == 1
+    assert not (fixture.parent / "outside").exists()
+
+    funcs = script[script.index("runtime_domain() {"):script.index("backup_tool() {")]
+    funcs = funcs.replace("(( EUID == 0 )) ||", "true ||")
+    status = fixture / "status-fixture.sh"
+    status.write_text(r"""set -euo pipefail
+""" + funcs + r"""
+runtime_domain(){ if [[ $1 == PANEL_DOMAIN ]]; then echo panel.fixture.example; else echo sub.fixture.example; fi; }
+systemctl(){ [[ $* != *failed-fixture* ]]; }
+nginx(){ return 0; }
+ss(){
+ local p=${*: -1}; p=${p##*:}
+ if [[ $p == 80 || $p == 443 ]]; then
+   printf 'LISTEN 0 4096 0.0.0.0:%s 0.0.0.0:*\n' "$p"
+ elif [[ ${FAIL_PORT:-} == "$p" ]]; then
+   printf 'LISTEN 0 4096 0.0.0.0:%s 0.0.0.0:*\n' "$p"
+ else
+   printf 'LISTEN 0 4096 127.0.0.1:%s 0.0.0.0:*\n' "$p"
+ fi
+}
+curl(){ if [[ $* == *OPTIONS* ]]; then printf 204; fi; }
+openssl(){ return 0; }
+status_report json
+""", encoding="utf-8")
+    status_pass = execute(["bash", str(status)])
+    assert "fixture.example" not in status_pass
+    assert all(value == "ok" for value in json.loads(status_pass)["checks"].values())
+    status_fail = execute(["bash", str(status)], ok=False, env=dict(os.environ, FAIL_PORT="18502"))
+    assert json.loads(status_fail)["checks"]["loopback-tcp18502"] == "failed"
+
+print("PASS: live-WAL SQLite fixture, backup permissions, isolated restore staging, checksum mismatch, unsafe archive and redacted status.")

@@ -134,6 +134,259 @@ on_exit() {
   exit "$rc"
 }
 
+runtime_domain() {
+  local key=$1 value
+  [[ $key == PANEL_DOMAIN || $key == SUB_PUBLIC_DOMAIN ]] || return 1
+  [[ -f /opt/gowave/.env && ! -L /opt/gowave/.env ]] || return 1
+  value=$(awk -v key="$key" 'index($0,key "=")==1 {print substr($0,length(key)+2); exit}' /opt/gowave/.env)
+  [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+$ && ${#value} -le 253 ]] ||
+    return 1
+  printf '%s\n' "$value"
+}
+
+status_record() {
+  local label=$1 outcome=ok
+  shift
+  if ! "$@" >/dev/null 2>&1; then outcome=failed; fi
+  status_rows+="$label"$'\t'"$outcome"$'\n'
+  if [[ $outcome == failed ]]; then status_errors=$((status_errors+1)); fi
+}
+
+status_listener() {
+  local port=$1 bind=$2 sockets
+  sockets=$(ss -Hltn "sport = :$port" 2>/dev/null) || return 1
+  [[ -n $sockets ]] || return 1
+  [[ $bind == any ]] || awk -v expected="127.0.0.1:$port" '
+    $4 != expected {bad=1}
+    END {exit (bad || !NR)}' <<<"$sockets"
+}
+
+status_https() {
+  local host=$1 role=$2 response
+  [[ -n $host ]] || return 1
+  if [[ $role == panel ]]; then
+    curl -q --noproxy '*' -fsS --max-time 8 --resolve "$host:443:127.0.0.1" \
+      "https://$host/api/system/health" -o /dev/null
+  else
+    response=$(curl -q --noproxy '*' -sS --max-time 8 --resolve "$host:443:127.0.0.1" \
+      -X OPTIONS -H "Origin: https://$host" -H 'Access-Control-Request-Method: GET' \
+      -o /dev/null -w '%{http_code}' "https://$host/") || return 1
+    [[ $response == 204 ]]
+  fi
+}
+
+status_renew_timer() {
+  systemctl is-active --quiet certbot.timer ||
+    systemctl is-active --quiet certbot-renew.timer
+}
+
+status_report() {
+  local format=$1 panel sub port
+  (( EUID == 0 )) || die 'Для полной диагностики запустите --status с sudo.'
+  command -v python3 >/dev/null || die 'Не найдена команда python3.'
+  panel=$(runtime_domain PANEL_DOMAIN) || panel=''
+  sub=$(runtime_domain SUB_PUBLIC_DOMAIN) || sub=''
+  [[ -n $panel && -n $sub ]] || die 'Не найдена стандартная установка GoWave.'
+  local status_rows='' status_errors=0
+  status_record panel-service systemctl is-active --quiet gowave
+  status_record node-service systemctl is-active --quiet gowave-node
+  status_record nginx-service systemctl is-active --quiet nginx
+  status_record nginx-config nginx -t
+  status_record renew-timer status_renew_timer
+  status_record public-tcp80 status_listener 80 any
+  status_record public-tcp443 status_listener 443 any
+  for port in 18443 18501 18502 18503; do
+    status_record "loopback-tcp$port" status_listener "$port" loopback
+  done
+  status_record panel-https status_https "$panel" panel
+  status_record subscription-https status_https "$sub" subscription
+  status_record certificate-14-days openssl x509 -noout -checkend 1209600 \
+    -in "/etc/letsencrypt/live/$panel/fullchain.pem"
+  if [[ $format == json ]]; then
+    printf '%s' "$status_rows" | python3 -c 'import json,sys; print(json.dumps({"schema":1,"scope":"local","checks":dict(line.rstrip("\n").split("\t",1) for line in sys.stdin)},ensure_ascii=False,indent=2))'
+  else
+    printf 'GoWave: локальные проверки, не тест подключения клиента.\n%s' "$status_rows"
+  fi
+  (( status_errors == 0 ))
+}
+
+backup_tool() {
+  command -v python3 >/dev/null || die 'Не найдена команда python3.'
+  timeout 240 python3 - "$@" <<'GOWAVE_BACKUP'
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import stat
+import sys
+import tarfile
+import tempfile
+
+ROOT = Path("/var/backups/gowave-pro")
+SOURCE = Path("/opt/gowave/gowave.db")
+FILES = {
+    "panel.env": "/opt/gowave/.env",
+    "node.env": "/opt/gowave-node/.env",
+    "subscriptions.env": "/opt/gowave-subpage/.env",
+    "subscriptions.compose.yml": "/opt/gowave-subpage/docker-compose.yml",
+    "nginx-main.conf": "/etc/nginx/nginx.conf",
+    "nginx-gowave.conf": "/etc/nginx/conf.d/gowave.conf",
+    "nginx-stream.conf": "/etc/nginx/gowave-stream.conf",
+    "gowave.service": "/etc/systemd/system/gowave.service",
+    "gowave-node.service": "/etc/systemd/system/gowave-node.service",
+}
+LIMIT = 2 * 1024**3
+
+def plain_file(path):
+    return not path.is_symlink() and path.is_file() and path.resolve() == path.absolute()
+
+def db_check(path):
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        db.execute("PRAGMA query_only=ON")
+        if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise ValueError("SQLite quick_check: invalid database")
+
+def archive_hash(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+def verify_bundle(path, expected=None):
+    if not plain_file(path) or not 1 <= path.stat().st_size <= LIMIT:
+        raise ValueError("архив отсутствует, является ссылкой или превышает 2 ГиБ")
+    if expected is None:
+        sidecar = Path(str(path) + ".sha256")
+        if not plain_file(sidecar) or sidecar.stat().st_size > 100:
+            raise ValueError("нужен соседний файл .sha256")
+        expected = sidecar.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[a-f0-9]{64}", expected) or archive_hash(path) != expected:
+        raise ValueError("SHA-256 архива не совпадает")
+    seen = set()
+    meta = None
+    with tempfile.TemporaryDirectory(prefix="gowave-verify.") as directory:
+        db_path = Path(directory) / "gowave.db"
+        with tarfile.open(path, "r|gz") as archive:
+            for entry in archive:
+                if (entry.name not in {*FILES, "gowave.db", "manifest.json"}
+                    or entry.name in seen or not entry.isfile()
+                    or entry.size > (LIMIT if entry.name == "gowave.db" else 2 * 1024**2)):
+                    raise ValueError("архив содержит недопустимый элемент")
+                seen.add(entry.name)
+                if entry.name in {"gowave.db", "manifest.json"}:
+                    handle = archive.extractfile(entry)
+                    if handle is None:
+                        raise ValueError("архив неполон")
+                    with handle:
+                        if entry.name == "manifest.json":
+                            meta = json.load(handle)
+                        else:
+                            with db_path.open("xb") as target:
+                                shutil.copyfileobj(handle, target, 1024**2)
+        if not isinstance(meta, dict) or meta.get("format") != 1 or meta.get("files") != sorted(seen - {"manifest.json"}):
+            raise ValueError("манифест не соответствует архиву")
+        if not {"gowave.db", "panel.env", "manifest.json"}.issubset(seen):
+            raise ValueError("в архиве нет базы или конфигурации панели")
+        db_check(db_path)
+
+def private_backup_dir():
+    if os.geteuid() != 0:
+        raise ValueError("нужны права root")
+    os.umask(0o077)
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    identity = ROOT.lstat()
+    if ROOT.resolve() != ROOT or not stat.S_ISDIR(identity.st_mode) or identity.st_uid != 0 or stat.S_IMODE(identity.st_mode) != 0o700:
+        raise ValueError("каталог резервных копий должен принадлежать root и иметь права 0700")
+
+
+def prepare_restore(path):
+    private_backup_dir()
+    sidecar = Path(str(path) + ".sha256")
+    if not plain_file(sidecar) or sidecar.stat().st_size > 100:
+        raise ValueError("нужен соседний файл .sha256")
+    expected = sidecar.read_text(encoding="ascii").strip()
+    if not plain_file(path) or not 1 <= path.stat().st_size <= LIMIT:
+        raise ValueError("неподходящий размер или тип файла")
+    with tempfile.TemporaryDirectory(prefix=".restore-", dir=ROOT) as directory:
+        stage = Path(directory)
+        frozen = stage / "verified.tar.gz"
+        shutil.copyfile(path, frozen)
+        verify_bundle(frozen, expected)
+        output = stage / "files"
+        output.mkdir(mode=0o700)
+        with tarfile.open(frozen, "r|gz") as archive:
+            for entry in archive:
+                if entry.name not in {*FILES, "gowave.db", "manifest.json"} or not entry.isfile():
+                    raise ValueError("неожиданный файл в архиве")
+                handle = archive.extractfile(entry)
+                if handle is None:
+                    raise ValueError("архив неполон")
+                with handle, (output / entry.name).open("xb") as target:
+                    shutil.copyfileobj(handle, target, 1024**2)
+        final = ROOT / ("restore-" + secrets.token_hex(8))
+        os.rename(output, final)
+    print(f"Файлы для восстановления: {final}. Действующая установка не изменена.")
+
+
+def make_bundle():
+    if os.geteuid() != 0:
+        raise ValueError("запустите --backup с sudo")
+    if not plain_file(SOURCE) or not plain_file(Path(FILES["panel.env"])):
+        raise ValueError("нужна стандартная установка GoWave с SQLite")
+    if not 1 <= SOURCE.stat().st_size <= LIMIT:
+        raise ValueError("SQLite превышает предел резервного копирования")
+    private_backup_dir()
+    label = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
+    final = ROOT / f"gowave-{label}.tar.gz"
+    with tempfile.TemporaryDirectory(prefix=".staging-", dir=ROOT) as directory:
+        stage = Path(directory)
+        db_path = stage / "gowave.db"
+        with closing(sqlite3.connect(SOURCE.as_uri() + "?mode=ro", uri=True, timeout=5)) as source, \
+             closing(sqlite3.connect(db_path, timeout=5)) as dest:
+            source.backup(dest, pages=256, sleep=0.1)
+        db_check(db_path)
+        names = {"gowave.db"}
+        for label, src in FILES.items():
+            path = Path(src)
+            if plain_file(path):
+                if path.stat().st_size > 2 * 1024**2:
+                    raise ValueError(f"слишком большой файл: {label}")
+                shutil.copyfile(path, stage / label)
+                names.add(label)
+        (stage / "manifest.json").write_text(json.dumps({"format":1, "files":sorted(names)}), encoding="utf-8")
+        draft = stage / "archive.tar.gz"
+        with tarfile.open(draft, "w:gz", compresslevel=3) as archive:
+            for label in sorted(names | {"manifest.json"}):
+                archive.add(stage / label, arcname=label, recursive=False)
+        digest = archive_hash(draft)
+        verify_bundle(draft, digest)
+        os.chmod(draft, 0o600)
+        stamp = stage / "archive.sha256"
+        stamp.write_text(digest + "\n", encoding="ascii")
+        os.replace(stamp, Path(str(final) + ".sha256"))
+        os.replace(draft, final)
+    print(f"Архив и SHA-256: {final}")
+
+try:
+    if sys.argv[1] == "create":
+        make_bundle()
+    elif sys.argv[1] == "prepare":
+        prepare_restore(Path(sys.argv[2]).absolute())
+    elif sys.argv[1] == "verify":
+        verify_bundle(Path(sys.argv[2]).absolute())
+        print("SHA-256, состав архива и SQLite quick_check: OK")
+    else:
+        raise ValueError("неизвестный режим")
+except (OSError, ValueError, tarfile.TarError, sqlite3.Error) as err:
+    print(f"Резервная копия: {err}", file=sys.stderr)
+    sys.exit(1)
+GOWAVE_BACKUP
+}
+
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
@@ -143,6 +396,10 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --check-replace  Предпросмотр замены, без изменений
   sudo bash gowave-pro.sh --replace-panels Чистая установка вместо распознанных панелей
   sudo bash gowave-pro.sh --test-renewal  Пробное продление только сертификата GoWave
+  sudo bash gowave-pro.sh --status [--json]  Локальная диагностика
+  sudo bash gowave-pro.sh --backup           Копия SQLite и конфигурации
+  sudo bash gowave-pro.sh --verify-backup FILE  Проверка архива и .sha256
+  sudo bash gowave-pro.sh --prepare-restore FILE  Извлечь проверенную копию отдельно
   bash gowave-pro.sh --help      Справка
 
 Для Debian 12 и Ubuntu 24.04. Нужны два DNS-имени этого VPS
@@ -160,12 +417,37 @@ case "${1:-}" in
     shift
     check_dns_plan "$@" || die 'Проверка DNS не пройдена.'
     exit 0 ;;
+  --status)
+    if [[ $# -eq 1 ]]; then status_report text
+    elif [[ $# -eq 2 && $2 == --json ]]; then status_report json
+    else die 'Используйте --status [--json].'
+    fi
+    exit 0 ;;
+  --backup)
+    [[ $# -eq 1 ]] || die 'Лишние аргументы.'
+    (( EUID == 0 )) || die 'Запустите --backup с sudo.'
+    command -v flock >/dev/null && command -v timeout >/dev/null || die 'Нужны flock и timeout.'
+    lock_installer
+    backup_tool create || die 'Архив не создан или проверка копии не пройдена.'
+    exit 0 ;;
+  --verify-backup)
+    [[ $# -eq 2 ]] || die 'Укажите файл архива.'
+    command -v timeout >/dev/null || die 'Не найдена команда timeout.'
+    backup_tool verify "$2" || die 'Архив не прошёл проверку.'
+    exit 0 ;;
+  --prepare-restore)
+    [[ $# -eq 2 ]] || die 'Укажите файл архива.'
+    (( EUID == 0 )) || die 'Запустите --prepare-restore с sudo.'
+    command -v flock >/dev/null && command -v timeout >/dev/null || die 'Нужны flock и timeout.'
+    lock_installer
+    backup_tool prepare "$2" || die 'Файлы восстановления не подготовлены.'
+    exit 0 ;;
   --test-renewal)
     [[ $# -eq 1 ]] || die 'Лишние аргументы.'
     (( EUID == 0 )) || die 'Запустите проверку сертификата с sudo.'
-    command -v certbot >/dev/null || die 'Certbot не установлен.'
-    [[ -f /opt/gowave/.env && ! -L /opt/gowave/.env ]] || die 'Конфигурация GoWave не найдена.'
-    lineage=$(awk 'index($0,"PANEL_DOMAIN=")==1 {print substr($0,14); exit}' /opt/gowave/.env)
+    command -v certbot >/dev/null && command -v flock >/dev/null || die 'Нужны Certbot и flock.'
+    lock_installer
+    lineage=$(runtime_domain PANEL_DOMAIN) || die 'Конфигурация GoWave не найдена.' 
     [[ $lineage =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+$ &&
        -f /etc/letsencrypt/renewal/$lineage.conf ]] || die 'Стандартный сертификат GoWave не найден.'
     certbot renew --dry-run --cert-name "$lineage" --non-interactive ||
@@ -631,12 +913,8 @@ done
 [[ $renew_ok == true ]] || die 'HTTPS настроен, но таймер Certbot не активен. Проверьте systemctl status certbot.timer.'
 
 # Read only DNS names, never source or display the GoWave environment file.
-config=/opt/gowave/.env
-[[ -r $config ]] || die 'Не удалось прочитать домены установленного GoWave.'
 for key in PANEL_DOMAIN SUB_PUBLIC_DOMAIN; do
-  host=$(awk -v key="$key" 'index($0, key "=") == 1 {print substr($0,length(key)+2); exit}' "$config")
-  [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+$ ]] ||
-    die "Не удалось проверить домен $key."
+  host=$(runtime_domain "$key") || die "Не удалось прочитать домен $key." 
   curl -q --noproxy '*' -sS --max-time 12 --resolve "$host:443:127.0.0.1" \
     "https://$host/" -o /dev/null ||
     die "Не прошла локальная проверка HTTPS для $host."

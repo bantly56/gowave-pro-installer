@@ -15,6 +15,10 @@
 | Без аргументов / No arguments | Ставит панель, локальную ноду и подписки на чистый VPS после подтверждения. / Deploys the panel, local node and subscription page on a clean VPS after confirmation. |
 | `--replace-panels` | После проверки DNS и подтверждения сохраняет старую установку и разворачивает новую без импорта пользователей, ключей или подписок. / Archives a recognized deployment and starts a fresh install without migrating data. |
 | `--test-renewal` | Запускает пробное продление Certbot только для сертификата GoWave. Новый боевой сертификат не устанавливается. / Runs Certbot's dry run for the GoWave lineage only. |
+| `--status [--json]` | Локальные проверки без вывода секретов. / Runs redacted local health checks. |
+| `--backup` | Сохраняет SQLite и доступные конфиги в приватный архив рядом с SHA-256. / Writes a private archive of SQLite and available configuration with a SHA-256 sidecar. |
+| `--verify-backup FILE` | Проверяет контрольную сумму, манифест и SQLite, не восстанавливая данные. / Verifies digest, manifest and SQLite without restoring data. |
+| `--prepare-restore FILE` | Извлекает проверенную копию в отдельный приватный каталог, не изменяя панель. / Stages a verified backup in a private directory without changing the live installation. |
 
 ## Bash: управление запуском / Execution
 
@@ -52,3 +56,22 @@
 | `extended_configure_node()` | Штатная функция GoWave с изменениями: передаёт локальной ноде все четыре входа и ждёт запуска их портов. / Upstream function adapted to activate and check all four inbounds on the local node. |
 
 Расширения также добавляют маршруты Nginx и привязывают четыре входа к группе **Gowave Reality**. Остальные функции штатного установщика относятся к [upstream GoWave](https://github.com/aaaSaZaN/gowave), а не к этому файлу. / The extensions also add Nginx routes and assign the inbounds to the **Gowave Reality** squad. Other vendor functions live upstream.
+
+## Эксплуатация / Operations
+
+| Функция | Назначение / Purpose |
+| --- | --- |
+| `runtime_domain()` | Читает только имя домена из конфигурации, не выполняя и не раскрывая её. / Reads one allowlisted domain setting without sourcing or disclosing the config. |
+| `status_record()` | Записывает название и результат проверки, скрывает её сырой вывод. / Records check ID and outcome while suppressing raw output. |
+| `status_listener()` | Проверяет TCP-прослушивание, для внутренних портов требует IPv4 loopback. / Checks TCP listeners and requires IPv4 loopback for internal ports. |
+| `status_https()` | Проверяет локальный HTTPS API панели или CORS-ответ страницы подписок. / Probes local HTTPS panel health or the subscription page's CORS response. |
+| `status_renew_timer()` | Считает проверку успешной, если активен один из таймеров Certbot. / Accepts either active systemd renewal timer. |
+| `status_report()` | Собирает локальные проверки в текст или JSON; ненулевой выход при сбое. / Emits a text or JSON report and exits nonzero on failures. |
+| `backup_tool()` | Запускает создание или проверку архива с ограничением времени. / Dispatches timed backup creation or validation. |
+| `plain_file()` | Проверяет обычный файл и отказывает символическим ссылкам. / Checks for a regular file without symlink indirection. |
+| `db_check()` | Открывает копию SQLite только для чтения и запускает `quick_check`. / Runs SQLite quick_check on a read-only copy. |
+| `archive_hash()` | Вычисляет SHA-256 архива потоково. / Streams an archive through SHA-256. |
+| `verify_bundle()` | Сверяет SHA-256, допустимые имена и типы файлов, манифест и SQLite. Не распаковывает произвольные пути и не восстанавливает панели. / Checks the checksum, allowlisted archive members, manifest and SQLite without restoring the panel. |
+| `make_bundle()` | Делает онлайн-копию SQLite, собирает поддерживаемые конфиги, проверяет архив и сохраняет его в приватной папке. / Takes an online SQLite snapshot, packages supported configs and publishes the verified private archive. |
+| `private_backup_dir()` | Проверяет, что каталог принадлежит root, не является ссылкой и имеет права 0700. / Requires a root-owned, non-symlink backup directory with mode 0700. |
+| `prepare_restore()` | Копирует архив во временную приватную папку, проверяет его и извлекает только разрешённые файлы в отдельный каталог. / Freezes, verifies and stages only allowlisted files; does not modify live paths. |

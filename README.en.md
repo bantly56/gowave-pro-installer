@@ -52,6 +52,22 @@ This checks responses from the VPS resolver, not external access to TCP 80/443. 
 - A **Let's Encrypt** certificate covering both hostnames. Certbot obtains it via HTTP-01 and renews it via a systemd timer; Nginx reloads its configuration after renewal. Keep TCP 80 reachable.
 - The transport backends bind to loopback. Do not expose ports 2222 or 18501–18503 to the internet.
 
+## Diagnostics and backups
+
+```bash
+sudo bash gowave-pro.sh --status
+sudo bash gowave-pro.sh --status --json
+sudo bash gowave-pro.sh --backup
+sudo bash gowave-pro.sh --verify-backup /var/backups/gowave-pro/ARCHIVE_NAME.tar.gz
+sudo bash gowave-pro.sh --prepare-restore /var/backups/gowave-pro/ARCHIVE_NAME.tar.gz
+```
+
+- **Diagnostics** checks services, Nginx configuration, TCP listeners, local HTTPS for the panel and subscriptions, the Certbot timer and 14 days of certificate validity. Exit status 1 means a check failed. The report does not print domain names, IPs, credentials or subscription URLs. It does not test client traffic over the internet.
+- **Backup** takes a consistent SQLite snapshot without stopping the panel and includes available deployment configuration. The archive and its sibling `.sha256` are under `/var/backups/gowave-pro` and are root-only. The backup **may contain secrets**; keep it private and do not attach it to bug reports.
+- **Verification** checks the digest, archive contents and SQLite database. It neither installs nor restores anything. Use `--prepare-restore` to unpack verified copies into a private `restore-*` directory without overwriting live files. This is not a full VPS image: TLS private keys, Docker volumes and remote nodes are excluded.
+
+Developer smoke tests: `python3 test-operator.py`. They run offline without installing GoWave or touching a VPS.
+
 ## Troubleshooting
 
 | Symptom | Check |

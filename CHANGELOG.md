@@ -4,6 +4,14 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Диагностика и резервные копии / Operator tools
+
+- **Локальный статус / Local status.** `--status` и `--status --json` проверяют службы, Nginx, локальные HTTPS-ответы, Certbot и слушатели, не печатая секреты. / Text and JSON checks for the local deployment without exposing secrets.
+- **Копия SQLite / SQLite backup.** `--backup` сохраняет онлайн-снимок базы и конфигурацию без остановки панели. / Archives a consistent live snapshot and configuration without stopping GoWave.
+- **Проверка копии / Backup verification.** `--verify-backup` сверяет SHA-256, манифест и SQLite. Не восстанавливает рабочую панель. / Checks the digest, manifest and SQLite without restoring the deployment.
+- **Подготовка восстановления / Restore staging.** `--prepare-restore` извлекает проверенные файлы в отдельную приватную папку; работающую панель не трогает. / Stages verified files privately without overwriting the running installation.
+- **Проверено / Verified.** `test-operator.py`: копия с подтверждёнными транзакциями в WAL до чекпойнта, приватная распаковка, права архива, изменённый хеш, отказ небезопасному пути внутри архива и JSON без чувствительных полей. Живая установка и внешний трафик не проверялись. / Offline fixtures cover live WAL backup, permissions, checksum mismatch, unsafe archive names and redacted status. No live VPS deployment or traffic checks.
+
 ## 2026-12-21 · Стабильность замены / Replacement hardening
 
 [Коммит / Commit](https://github.com/bantly56/gowave-pro-installer/commit/4ed755f5fe59ba8b7ee8ab2240cf730fe57b77d5)
