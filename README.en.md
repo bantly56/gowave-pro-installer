@@ -28,7 +28,7 @@ If you connect as `root` and `sudo` is not installed, omit `sudo` from the secon
 
 ## Installation choices
 
-**Domains.** Enter your own two names or generate two random [sslip.io](https://sslip.io/) names from the public VPS IPv4 address. The latter requires no registration or manual DNS records. The script checks that both names resolve to that IPv4 address. The names contain the public IP and depend on third-party DNS and Let's Encrypt rate limits; use your own domain for long-term service. The current [3x-ui-pro](https://github.com/mozaroc/3x-ui-pro/blob/main/x-ui-latest.sh) script asks for names; automatic names are implemented independently here.
+**Domains.** Enter your own two names or generate two random [sslip.io](https://sslip.io/) names from the public VPS IPv4 address. The latter requires no registration or manual DNS records. The script checks that both names resolve to that IPv4 address. The names contain the public IP and depend on third-party DNS and Let's Encrypt rate limits; use your own domain for long-term service.
 
 **Panel resources.** The default lightweight profile uses 2 background workers instead of 12, polls the node every 30 seconds instead of 15, and caps the subscription user cache at 512 instead of 10,000. It reduces background work and bounds cache size; bulk jobs may take longer and statistics may lag. The standard profile leaves GoWave defaults unchanged. Subscriptions and all four transports remain enabled. Live CPU/RAM savings have not been measured.
 
@@ -100,7 +100,3 @@ Do not delete the panel data if installation fails. Replacement does not migrate
 This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets GoWave **v1.5.0**. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Syntax and configuration generation are checked separately; a full VPS deployment and real client connections have not been verified. Start with a test server.
 
 Additional VPS nodes and KotFeth routing rules are not included. The latter requires the original export. Remove passwords, tokens and subscription URLs before sharing logs.
-
-## Design reference
-
-[gowave-auto-nginx](https://github.com/satanmaker/gowave-auto-nginx/tree/fe5964a52ec4d2fd003fd02858fb2acdfd006938) inspired the early DNS checks, mutation lock, recovery checkpoints and scoped certificate-renewal test. These are independently implemented without importing its modules. This installer does not add remote SSH, replace the system resolver or firewall using the reference project, or submit VPS addresses to external diagnostic services.
