@@ -4,6 +4,12 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Данные входа в конце установки / End-of-install access details
+
+- **Что изменилось / Changed:** после проверки Nginx, ноды, HTTPS и автопродления один блок выводит сайт, панель, подписки и сгенерированные логин и пароль. / After health checks, one block prints the website, dashboard, subscription page and generated login credentials.
+- **Конфиденциальность / Privacy:** пароль не выводится раньше времени и не пишется в журнал установщика; итоговый блок идёт прямо в управляющий терминал. / The password is not printed early or written to the installer log; the receipt goes directly to the controlling terminal.
+- **Восстановление / Recovery:** если вывод пропущен, используйте `gowave cli` для просмотра логина и смены пароля. / If the receipt is missed, use `gowave cli` to find the username and reset the password.
+
 ## 2026-12-21 · Запуск одной командой и проверка доменов / One-command launch and DNS checks
 
 - **Быстрый старт / Quick start:** одна команда скачивает скрипт. Он проверяет VPS и открывает мастер с вопросами только после успеха. / One command downloads the script; it checks the VPS before opening the interactive wizard.

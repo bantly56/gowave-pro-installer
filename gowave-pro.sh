@@ -219,6 +219,42 @@ runtime_domain() {
   printf '%s\n' "$value"
 }
 
+runtime_panel_path() {
+  local value
+  [[ -f /opt/gowave/.env && ! -L /opt/gowave/.env ]] || return 1
+  value=$(awk 'index($0,"PANEL_BASE_PATH=")==1 {print substr($0,17); exit}' /opt/gowave/.env)
+  [[ $value =~ ^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*/$ && ${#value} -le 512 ]] || return 1
+  printf '%s\n' "$value"
+}
+
+open_install_receipt() {
+  local spool=$tmp/.install-receipt
+  (umask 077; : >"$spool") &&
+    exec {receipt_read}<"$spool" &&
+    exec {receipt_write}>"$spool" &&
+    rm -- "$spool" || die 'Не удалось подготовить приватный канал для новых учётных данных.'
+}
+
+print_install_receipt() {
+  local panel=$1 path=$2 sub=$3 input=$4 login='' password='' extra=''
+  local -a lines
+  lines=(
+    '' '=== GoWave Pro: установка завершена ==='
+    "Сайт: https://$panel/"
+    "Панель: https://$panel$path"
+    "Страница подписки: https://$sub/"
+  )
+  if IFS= read -r -u "$input" login && IFS= read -r -u "$input" password &&
+     ! IFS= read -r -u "$input" extra && [[ -z $extra &&
+       $login =~ ^admin_[a-f0-9]{10}$ && $password =~ ^Gw4-[a-f0-9]{40}$ ]]; then
+    lines+=("Логин: $login" "Пароль: $password"
+      'Сохраните данные в менеджере паролей. Не публикуйте пароль и полный адрес панели.')
+  else
+    lines+=('Новые учётные данные не получены. Для просмотра логина или смены пароля: gowave cli')
+  fi
+  printf '%s\n' "${lines[@]}" >/dev/tty
+}
+
 status_record() {
   local label=$1 outcome=ok
   shift
@@ -1210,7 +1246,7 @@ cat <<'PROMPT'
 Понадобятся два DNS-имени: одно для панели и ноды, второе для подписок.
 Можно указать свои имена без CDN или сгенерировать бесплатные имена по IPv4.
 Мастер проверяет DNS до установки и до остановки старой панели.
-Он создаст администратора и покажет пароль один раз. Сохраните его.
+После установки и проверок мастер покажет адреса и новые данные для входа.
 PROMPT
 select_install_domains
 offer_chebur_ip_check
@@ -1262,6 +1298,21 @@ def replace(old, new):
     if src.count(old) != 1:
         raise SystemExit(f"Unexpected GoWave installer layout: {old[:85]!r}; refusing to run")
     src = src.replace(old, new)
+
+# Avoid the upstream generic web-registration message in this automated mode.
+replace("\n    print_done\n    extended_summary\n", "\n")
+credential_line = next(line for line in src.splitlines() if
+                       "Keep these panel credentials. They are shown once." in line)
+credential_print = next(line for line in src.splitlines() if
+                        "'Username:'" in line and '"$password"' in line and line.lstrip().startswith("printf "))
+replace(credential_line + "\n" + credential_print + "\n", "")
+anchor_auth = r'''    printf 'Authorization: Bearer %s\n' "$jwt" | extended_save_private "$WORK/api-auth"'''
+replace(anchor_auth, anchor_auth + r'''
+    if [[ $method == register ]]; then
+        printf '%s\n%s\n' "$username" "$password" >&8 ||
+            die 'Не удалось передать новые данные для входа. Для восстановления: gowave cli.'
+    fi
+    exec 8>&-''')
 
 transports = [
     dict(tag="GOWAVE_VLESS_WS", port=18501, protocol="vless",
@@ -1445,20 +1496,24 @@ extended_configure_api() {''')
 file.write_text(src, encoding="utf-8")
 GW_PY
 bash -n "$tmp/install-extended.sh"
-if [[ $GW_PRO_RESOURCE_PROFILE == light ]]; then
-  python3 - "$tmp/install.sh" <<'GW_RESOURCE_PROFILE'
+python3 - "$tmp/install.sh" "$GW_PRO_RESOURCE_PROFILE" <<'GW_RESOURCE_PROFILE'
 from pathlib import Path
 import sys
 installer = Path(sys.argv[1])
 code = installer.read_text(encoding="utf-8")
-anchor = "\nDATABASE_URL=gowave.db\n"
-if code.count(anchor) != 1:
-    raise SystemExit("Unexpected GoWave .env template; refusing to run")
-settings = "JOB_WORKERS=2\nNODE_STATS_POLL_INTERVAL=30s\nSUB_USER_CACHE_SIZE=512\n"
-installer.write_text(code.replace(anchor, anchor + settings), encoding="utf-8")
+panel_preview = next(line for line in code.splitlines() if "Панель:   https://$DOMAIN$PANEL_BASE_PATH" in line)
+assert code.count(panel_preview) == 1
+code = code.replace(panel_preview, panel_preview.replace("$DOMAIN$PANEL_BASE_PATH", "$DOMAIN"))
+if sys.argv[2] == "light":
+    anchor = "\nDATABASE_URL=gowave.db\n"
+    if code.count(anchor) != 1:
+        raise SystemExit("Unexpected GoWave .env template; refusing to run")
+    settings = "JOB_WORKERS=2\nNODE_STATS_POLL_INTERVAL=30s\nSUB_USER_CACHE_SIZE=512\n"
+    code = code.replace(anchor, anchor + settings)
+installer.write_text(code, encoding="utf-8")
 GW_RESOURCE_PROFILE
-  bash -n "$tmp/install.sh"
-fi
+bash -n "$tmp/install.sh"
+open_install_receipt
 
 # Run package resolution before stopping any existing services.
 check_resolute_packages
@@ -1477,8 +1532,10 @@ fi
 phase_print 'Запускаю штатный установщик GoWave.' 
 
 unset GOWAVE_ACTION GOWAVE_CHANNEL GOWAVE_VERSION
-bash "$tmp/install.sh" --stable --version v1.5.0 --lang ru --my-next-install-would-be-manual ||
-  die "GoWave завершил установку с ошибкой. Не удаляйте данные. Старая конфигурация: ${backup:-не заменялась}. Лог: /var/log/gowave-install.log."
+env -u SHELLOPTS -u BASH_ENV bash "$tmp/install.sh" --stable --version v1.5.0 --lang ru --my-next-install-would-be-manual \
+  8>&"$receipt_write" {receipt_read}<&- {receipt_write}>&- ||
+  die "GoWave завершил установку с ошибкой. Не удаляйте данные. Старая конфигурация: ${backup:-не заменялась}. Лог: /var/log/gowave-install.log. Для восстановления входа: gowave cli."
+exec {receipt_write}>&-
 
 phase_print 'Проверяю Nginx, локальную ноду, сертификаты и таймер продления.'
 nginx -t || die 'Проверка конфигурации Nginx не прошла.' 
@@ -1507,4 +1564,9 @@ for key in PANEL_DOMAIN SUB_PUBLIC_DOMAIN; do
   printf 'HTTPS проверен: %s\n' "$host"
 done
 [[ -z $backup ]] || printf '%s\n' completed >"$backup/phase"
-printf 'Nginx и локальная нода запущены. Адрес панели указан выше.\n' 
+panel=$(runtime_domain PANEL_DOMAIN) || die 'Не удалось прочитать домен панели. Для восстановления входа: gowave cli.'
+sub=$(runtime_domain SUB_PUBLIC_DOMAIN) || die 'Не удалось прочитать домен подписок. Для восстановления входа: gowave cli.'
+panel_path=$(runtime_panel_path) || die 'Не удалось прочитать путь панели. Для восстановления входа: gowave cli.'
+print_install_receipt "$panel" "$panel_path" "$sub" "$receipt_read" ||
+  die 'Не удалось показать данные в терминале. Для восстановления входа: gowave cli.'
+exec {receipt_read}<&-

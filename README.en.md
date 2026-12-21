@@ -27,7 +27,7 @@
 curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main/gowave-pro.sh' -o gowave-pro.sh && bash gowave-pro.sh
 ```
 
-The script downloads, checks the OS, required tools and local ports, and opens the interactive wizard only if those checks pass. If you are not `root`, replace `&& bash` with `&& sudo bash`. To check without installing, run `bash gowave-pro.sh --check` separately. Choose the hostnames, confirm installation, then select the resource and routing profiles. Enter your own hostnames without `https://`. The installer creates an admin automatically and displays the credentials once. Save them in a password manager and use the exact panel URL printed at the end.
+The script downloads, checks the OS, required tools and local ports, and opens the interactive wizard only if those checks pass. If you are not `root`, replace `&& bash` with `&& sudo bash`. To check without installing, run `bash gowave-pro.sh --check` separately. Choose the hostnames, confirm installation, then select the resource and routing profiles. Enter your own hostnames without `https://`. After installation and health checks, the terminal shows the website, exact panel URL, subscription page, and the newly generated admin username and password together. Save the credentials in a password manager: they are not saved to the installer log. If you miss them, use `gowave cli` to list administrators or change the password without reinstalling.
 
 On Ubuntu 26.04, after you confirm installation, the script refreshes APT indexes and checks that Nginx, its stream module, Certbot, nftables, and jq can be installed. Certbot requires the `universe` component. The separate `--check` command neither updates package indexes nor installs packages.
 

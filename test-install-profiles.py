@@ -2,11 +2,15 @@
 """Offline tests for installer profile rendering and Happ SRR isolation."""
 import base64
 import copy
+import errno
+import fcntl
 import importlib.util
 import json
 import os
+import pty
 import subprocess
 import tempfile
+import termios
 from pathlib import Path
 
 root = Path(__file__).resolve().parent
@@ -196,13 +200,79 @@ check_dns_plan() {
     render.write_text(heredoc("GW_RESOURCE_PROFILE"), encoding="utf-8")
     fixture = t / "upstream.sh"
     fixture.write_text('DATABASE_URL=gowave.db\n',encoding="utf-8")
-    result = subprocess.run(["python3",str(render),str(fixture)],capture_output=True)
+    result = subprocess.run(["python3",str(render),str(fixture),"light"],capture_output=True)
     assert result.returncode != 0, "renderer accepted a moved API anchor"
-    fixture.write_text('cat <<EOF\nDB_DRIVER=sqlite\nDATABASE_URL=gowave.db\nPANEL_DOMAIN=panel.test\nEOF\n',encoding="utf-8")
-    subprocess.run(["python3",str(render),str(fixture)],check=True)
+    preview = '# Панель:   https://$DOMAIN$PANEL_BASE_PATH\n'
+    fixture.write_text(preview + 'cat <<EOF\nDB_DRIVER=sqlite\nDATABASE_URL=gowave.db\nPANEL_DOMAIN=panel.test\nEOF\n',encoding="utf-8")
+    subprocess.run(["python3",str(render),str(fixture),"light"],check=True)
     output = subprocess.check_output(["bash",str(fixture)],text=True)
     for line in ("DB_DRIVER=sqlite","DATABASE_URL=gowave.db","PANEL_DOMAIN=panel.test","JOB_WORKERS=2",
                  "NODE_STATS_POLL_INTERVAL=30s","SUB_USER_CACHE_SIZE=512"):
         assert output.splitlines().count(line)==1
 
-print("PASS: public-IPv4 domain generation, Happ presets, SRR isolation and resource settings.")
+    assert "https://$DOMAIN$PANEL_BASE_PATH" not in fixture.read_text()
+
+    def controlling_tty(slave):
+        os.setsid()
+        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+        os.close(slave)
+
+    receipts = script[script.index("open_install_receipt() {"):script.index("status_record() {")]
+    # Verify the credential handoff is after verified registration, and the final
+    # TTY write is after the installation and all explicit verification stages.
+    patch = heredoc("GW_PY")
+    assert 'anchor_auth + ' in patch and '$method == register' in patch
+    assert script.rindex("print_install_receipt ") > script.rindex("HTTPS проверен")
+    assert script.rindex("print_install_receipt ") > script.rindex("Автопродление TLS:")
+    receipt_harness = r"""
+set -eu
+die() { printf '%s\n' "$*" >&2; exit 1; }
+tmp=$1
+open_install_receipt
+test ! -e "$tmp/.install-receipt"
+bash -c 'if [[ $1 != absent ]]; then printf "admin_deadbeef00\nGw4-%040d\n" 0 >&8; fi' _ "$2" \
+  8>&"$receipt_write" {receipt_read}<&- {receipt_write}>&-
+exec {receipt_write}>&-
+[[ $2 != failure ]] || exit 7
+print_install_receipt panel.example.org /random-path/ sub.example.org "$receipt_read"
+"""
+    test_pass = "Gw4-" + "0" * 40
+    for scenario in ("success", "failure", "absent"):
+        master, slave = pty.openpty()
+        try:
+            proc = subprocess.Popen(
+                ["bash", "-c", receipts + receipt_harness, "_", str(t), scenario],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(slave,),
+                preexec_fn=lambda: controlling_tty(slave),
+            )
+            os.close(slave)
+            slave = None
+            out, err = proc.communicate(timeout=5)
+            data = bytearray()
+            while True:
+                try:
+                    chunk = os.read(master, 8192)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                except OSError as exc:
+                    if exc.errno != errno.EIO:
+                        raise
+                    break
+            terminal = data.decode()
+            assert test_pass.encode() not in out + err, (out, err)
+            assert not (t / ".install-receipt").exists()
+            if scenario == "success":
+                assert proc.returncode == 0 and terminal.count(test_pass) == 1, (terminal, err)
+                assert "https://panel.example.org/random-path/" in terminal
+                assert "https://panel.example.org/" in terminal and "https://sub.example.org/" in terminal
+            elif scenario == "absent":
+                assert proc.returncode == 0 and "gowave cli" in terminal and "Пароль:" not in terminal, (terminal, err)
+            else:
+                assert proc.returncode == 7 and not terminal, (terminal, err)
+        finally:
+            os.close(master)
+            if slave is not None:
+                os.close(slave)
+
+print("PASS: public-IPv4 domain generation, Happ presets, SRR isolation, resource settings and private final receipt.")

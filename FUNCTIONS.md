@@ -70,6 +70,9 @@
 | Функция | Назначение / Purpose |
 | --- | --- |
 | `runtime_domain()` | Читает только имя домена из конфигурации, не выполняя и не раскрывая её. / Reads one allowlisted domain setting without sourcing or disclosing the config. |
+| `runtime_panel_path()` | Читает и проверяет только путь панели. / Reads and validates the dashboard path without sourcing its configuration. |
+| `open_install_receipt()` | Создаёт приватный канал для новых учётных данных без сохранения именованного файла. / Opens an unlinked, private handoff for fresh credentials. |
+| `print_install_receipt()` | После проверок выводит адреса и новые данные доступа только в текущий терминал. / Displays addresses and fresh access credentials only in the controlling terminal after checks. |
 | `status_record()` | Записывает название и результат проверки, скрывает её сырой вывод. / Records check ID and outcome while suppressing raw output. |
 | `status_listener()` | Проверяет TCP-прослушивание, для внутренних портов требует IPv4 loopback. / Checks TCP listeners and requires IPv4 loopback for internal ports. |
 | `status_https()` | Проверяет локальный HTTPS API панели или CORS-ответ страницы подписок. / Probes local HTTPS panel health or the subscription page's CORS response. |
