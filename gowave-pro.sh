@@ -5,6 +5,81 @@ set -Eeuo pipefail
 
 die() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
 
+check_chebur_ip() {
+  if ! command -v python3 >/dev/null || ! command -v curl >/dev/null; then
+    printf '%s\n' 'Cheburcheck: нужны python3 и curl.' >&2
+    return 2
+  fi
+  python3 - "$@" <<'GOWAVE_CHEBURCHECK'
+import ipaddress
+import json
+import subprocess
+import sys
+
+try:
+    addresses = []
+    for value in sys.argv[1:]:
+        ip = ipaddress.ip_address(value)
+        if "%" in value or not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "ipv4_mapped", None):
+            raise ValueError
+        if ip not in addresses:
+            addresses.append(ip)
+    if not 1 <= len(addresses) <= 2:
+        raise ValueError
+except ValueError:
+    print("Cheburcheck: укажите один или два публичных IPv4/IPv6.", file=sys.stderr)
+    sys.exit(2)
+
+failed = False
+for ip in addresses:
+    try:
+        # Keep the destination fixed and do not follow redirects or load ~/.curlrc.
+        response = subprocess.run(
+            ["curl", "-q", "--fail", "--silent", "--proto", "=https",
+             "--connect-timeout", "3", "--max-time", "7", "--max-filesize", "131072",
+             "--header", "Accept: application/json", "--get",
+             "--data-urlencode", f"target={ip}", "https://cheburcheck.ru/api/v1/check"],
+            capture_output=True, check=True, timeout=8,
+        )
+        result = json.loads(response.stdout)
+        if not isinstance(result, dict) or ipaddress.ip_address(result.get("target")) != ip:
+            raise ValueError
+        blocked = result.get("blocked")
+        subnets = result.get("blocked_subnets")
+        if type(blocked) is not bool or (subnets is not None and not isinstance(subnets, list)):
+            raise ValueError
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print(f"Cheburcheck: {ip} — результат недоступен.", file=sys.stderr)
+        failed = True
+        continue
+    verdict = "найден в списках блокировок" if blocked or subnets else "совпадений в списках не найдено"
+    print(f"Cheburcheck: {ip} — {verdict}.")
+print("Это сверка со списками, а не проверка доступности VPS из сети оператора.")
+sys.exit(2 if failed else 0)
+GOWAVE_CHEBURCHECK
+}
+
+offer_chebur_ip_check() {
+  local answer
+  local -a ips=()
+  printf '%s\n' 'Cheburcheck: сверка с публичными списками. При согласии сервис получит только выбранные IP как параметры запроса.'
+  read -r -p 'Проверить IP VPS через cheburcheck.ru? [y/N]: ' answer || return 0
+  case "${answer,,}" in
+    y|yes|д|да) ;;
+    *) return 0 ;;
+  esac
+  if [[ -v 'gw_ips[0]' ]]; then
+    ips=("${gw_ips[@]}")
+  else
+    read -r -p 'Публичный IPv4/IPv6 этого VPS (до двух IP через пробел): ' -a ips || return 0
+  fi
+  if (("${#ips[@]}" < 1 || "${#ips[@]}" > 2)); then
+    printf '%s\n' 'Cheburcheck пропущен: нужно указать один или два IP.' >&2
+    return 0
+  fi
+  check_chebur_ip "${ips[@]}" || printf '%s\n' 'Cheburcheck завершился с ошибкой. Установка может продолжиться.' >&2
+}
+
 check_dns_plan() {
   timeout 30 python3 - "$@" <<'GOWAVE_DNS'
 import ipaddress
@@ -571,6 +646,7 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh         Установка на чистый VPS
   bash gowave-pro.sh --check     Проверка VPS без установки
   bash gowave-pro.sh --check-dns PANEL SUB VPS_IP [VPS_IP_2]  Проверка A/AAAA
+  bash gowave-pro.sh --check-ip VPS_IP [VPS_IP_2]  Сверка IP со списками Cheburcheck
   sudo bash gowave-pro.sh --check-replace  Предпросмотр замены, без изменений
   sudo bash gowave-pro.sh --replace-panels Чистая установка вместо распознанных панелей
   sudo bash gowave-pro.sh --test-renewal  Пробное продление только сертификата GoWave
@@ -591,6 +667,11 @@ case "${1:-}" in
   -h|--help) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; usage; exit 0 ;;
   --list-happ-profiles) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; happ_catalog_list; exit 0 ;;
   --check) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; mode=check ;;
+  --check-ip)
+    [[ $# -ge 2 && $# -le 3 ]] || die 'Укажите VPS_IP [VPS_IP_2].'
+    shift
+    check_chebur_ip "$@"
+    exit $? ;;
   --check-dns)
     [[ $# -ge 4 && $# -le 5 ]] || die 'Укажите PANEL SUB VPS_IP [VPS_IP_2].'
     command -v timeout >/dev/null && command -v python3 >/dev/null || die 'Нужны timeout и python3.'
@@ -890,6 +971,7 @@ cat <<'PROMPT'
 Он создаст администратора и покажет пароль один раз. Сохраните его.
 PROMPT
 select_install_domains
+offer_chebur_ip_check
 if [[ $mode == replace ]]; then
   printf '%s\n' 'Старые VPN-службы остановятся; новая панель не импортирует пользователей или ключи.' \
     'Операция только для выделенного VPN-сервера. Перед продолжением сделайте снимок VPS у провайдера.'

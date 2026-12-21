@@ -12,6 +12,7 @@
 | `--check` | Проверяет систему, зависимости и свободные локальные порты; не устанавливает пакеты и не проверяет DNS. / Checks system, dependencies and local listeners without installing anything or checking DNS. |
 | `--list-happ-profiles` | Показывает каталог без скачивания и установки. / Lists the named profiles without downloading or installing anything. |
 | `--check-dns PANEL SUB VPS_IP [VPS_IP_2]` | Сверяет DNS обоих доменов с указанными адресами. Не подтверждает доступность портов извне. / Matches both names against the supplied IPv4/IPv6 addresses, without testing external reachability. |
+| `--check-ip VPS_IP [VPS_IP_2]` | Сверяет один или два IP со списками Cheburcheck. Без установки и без root. / Looks up one or two IPs with Cheburcheck; does not install anything or need root. |
 | `--check-replace` | Ищет поддерживаемые панели, службы, контейнеры и конфигурации Nginx. Ничего не останавливает и не переносит. / Inventories the previous stack without stopping or moving anything. |
 | Без аргументов / No arguments | Ставит панель, локальную ноду и подписки на чистый VPS после подтверждения. / Deploys the panel, local node and subscription page on a clean VPS after confirmation. |
 | `--replace-panels` | После проверки DNS и подтверждения сохраняет старую установку и разворачивает новую без импорта пользователей, ключей или подписок. / Archives a recognized deployment and starts a fresh install without migrating data. |
@@ -29,6 +30,8 @@
 | `usage()` | Печатает параметры запуска. / Prints the command-line options. |
 | `phase_print()` | Выводит название текущего этапа, не перенаправляя весь вывод в лог. / Prints a phase label without redirecting the full console output. |
 | `check_dns_plan()` | Запускает DNS-проверку с лимитом 30 секунд. Требует два разных домена и точное совпадение обоих наборов адресов с ожидаемыми. / Runs a bounded DNS check and requires both distinct names to resolve to exactly the expected address set. |
+| `check_chebur_ip()` | Проверяет публичные адреса, затем запрашивает Cheburcheck по HTTPS с таймаутом и выводит только итог сверки. / Validates public IPs, makes a bounded Cheburcheck HTTPS lookup and prints only the verdict. |
+| `offer_chebur_ip_check()` | Запрашивает согласие после выбора доменов; использует уже введённые IP или предлагает их ввести. Не блокирует установку. / Opt-in after domain selection; reuses known IPs or asks for them. Does not gate installation. |
 | `lock_installer()` | Берёт локальную блокировку `flock` в `/run/gowave-pro`. Срабатывает для установки и замены, не для других установщиков. / Blocks concurrent runs of this installer; it does not coordinate with other installers. |
 | `check_ports()` | Проверяет, что после подготовки свободны TCP 80, 443 и 18501–18503. Не меняет фаервол. / Checks the local required TCP ports without changing the firewall. |
 | `on_exit()` | Возвращает исходный код выхода, удаляет временные файлы и, если граница отката ещё не пройдена, вызывает `rollback_preflight()`. / Preserves the exit code, removes temporary files and invokes rollback only before the upstream boundary. |

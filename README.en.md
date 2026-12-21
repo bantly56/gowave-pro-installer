@@ -30,6 +30,14 @@ If you connect as `root` and `sudo` is not installed, omit `sudo` from the secon
 
 **Domains.** Enter your own two names or generate two random [sslip.io](https://sslip.io/) names from the public VPS IPv4 address. The latter requires no registration or manual DNS records. The script checks that both names resolve to that IPv4 address. The names contain the public IP and depend on third-party DNS and Let's Encrypt rate limits; use your own domain for long-term service.
 
+**IP blocklist lookup.** After domain selection, the wizard offers to look up the public VPS IP with [Cheburcheck](https://cheburcheck.ru/kb/api). The lookup is off by default. To run it independently, without installing or using `sudo` (requires `curl` and `python3`):
+
+```bash
+bash gowave-pro.sh --check-ip YOUR_VPS_IP
+```
+
+Supply up to two space-separated IPv4 or IPv6 addresses. The service receives the queried IPs and sees the request source IP. No domain names, keys or panel data are sent. The result does not affect installation or routing. The command exits with 0 if all lookups returned a result, including blocklist hits, and 2 for unavailable results or invalid IP addresses. A clean lookup does not prove that the VPS is reachable from any particular ISP.
+
 **Panel resources.** The default lightweight profile uses 2 background workers instead of 12, polls the node every 30 seconds instead of 15, and caps the subscription user cache at 512 instead of 10,000. It reduces background work and bounds cache size; bulk jobs may take longer and statistics may lag. The standard profile leaves GoWave defaults unchanged. Subscriptions and all four transports remain enabled. Live CPU/RAM savings have not been measured.
 
 | Routing choice | What Happ receives |
@@ -111,7 +119,7 @@ sudo bash gowave-pro.sh --prepare-restore /var/backups/gowave-pro/ARCHIVE_NAME.t
 - **Backup** takes a consistent SQLite snapshot without stopping the panel and includes available deployment configuration. The archive and its sibling `.sha256` are under `/var/backups/gowave-pro` and are root-only. The backup **may contain secrets**; keep it private and do not attach it to bug reports.
 - **Verification** checks the digest, archive contents and SQLite database. It neither installs nor restores anything. Use `--prepare-restore` to unpack verified copies into a private `restore-*` directory without overwriting live files. This is not a full VPS image: TLS private keys, Docker volumes and remote nodes are excluded.
 
-Developer smoke tests: `python3 test-operator.py` and `python3 test-install-profiles.py`. They run offline without installing GoWave or touching a VPS.
+Developer smoke tests: `python3 test-operator.py` and `python3 test-install-profiles.py`, `python3 test-cheburcheck.py`. They run offline without installing GoWave or touching a VPS.
 
 ## Troubleshooting
 
