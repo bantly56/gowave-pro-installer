@@ -6,6 +6,12 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-21 · Подтверждение HTTPS 3x-ui / 3x-ui HTTPS confirmation
+
+- `1` включает HTTPS, `2` оставляет только SSH, `0` отменяет установку. Пустой или нераспознанный ввод вызывает повторный вопрос. / `1` enables HTTPS, `2` selects SSH only, `0` cancels installation. Blank or unrecognized input is prompted again.
+- Проверенный публичный адрес выводится первым, а ошибка DNS, сертификата или Nginx явно отделена от успешной локальной установки. / The verified public URL is printed first; DNS, certificate or Nginx failures are reported separately from local panel success.
+- Проверены обычные ответы, CRLF, пустой ввод, управляющие последовательности и отказ. / Offline tests cover plain responses, CRLF, blank input, terminal escape sequences and cancellation.
+
 ## 2026-12-21 · Выбор панели / Panel selection
 
 - Прежняя команда предлагает GoWave или 3x-ui. Ничего не устанавливается без подтверждения, существующие панели не заменяются через это меню. / The existing command offers GoWave or 3x-ui. Installation requires confirmation; the menu does not replace existing panels.

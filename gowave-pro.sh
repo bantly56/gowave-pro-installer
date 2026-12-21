@@ -1008,14 +1008,14 @@ choose_panel() {
 run_packaged_3xui() {
   local arch digest asset
   case "$(uname -m)" in
-    x86_64|amd64) arch=amd64; digest=256abc45ecaebf395f88f7e3a8929f6f935bf96be9119388288e0b9c95f599ea ;;
-    aarch64|arm64) arch=arm64; digest=c7ed457b797c96843be4112f7157fcd7c94bf8c84f19b79915b284a9035b7dbe ;;
+    x86_64|amd64) arch=amd64; digest=cf9a897297e95e21e02c8e60f131f5a33978b4e51e98bc6ac836e01c142a7918 ;;
+    aarch64|arm64) arch=arm64; digest=20fa7fdfda2e42807799163bffb3b4ea3d3d7451c5c2230595756f601c087eb6 ;;
     *) die 'Режим 3x-ui поддерживает Linux amd64 и arm64.' ;;
   esac
   asset="$tmp/gowave-3xui"
   curl -q --proto '=https' --proto-redir '=https' -fLsS \
     --connect-timeout 15 --max-time 120 --max-filesize 20971520 --retry 2 -o "$asset" \
-    "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.0.0/gowave-3xui-linux-$arch" ||
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.0.1/gowave-3xui-linux-$arch" ||
     die 'Не удалось скачать модуль 3x-ui.'
   printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
     die 'Контрольная сумма модуля 3x-ui не совпала. Модуль не запущен.'
