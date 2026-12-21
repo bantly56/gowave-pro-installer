@@ -19,7 +19,7 @@
 
 ## Quick start
 
-1. Prepare a clean **Debian 12** or **Ubuntu 24.04** VPS with Bash, curl, Python 3 and systemd. Make TCP ports **80** and **443** reachable from the internet.
+1. Prepare a clean **Debian 12**, **Ubuntu 24.04**, or **Ubuntu 26.04** VPS with Bash, curl, Python 3 and systemd. Make TCP ports **80** and **443** reachable from the internet.
 2. Prepare two hostnames or choose automatic names at installation. For your own names, point A/AAAA to the VPS, disable CDN proxying and remove stale AAAA records.
 3. In an interactive SSH terminal, run the two commands **one at a time**. The first downloads the [installer from GitHub](gowave-pro.sh); the second runs it:
 
@@ -31,6 +31,8 @@ sudo bash gowave-pro.sh
 Run the second command only after the download succeeds. To check the VPS without installing anything, use `bash gowave-pro.sh --check`. Choose the hostnames, confirm installation, then select the resource and routing profiles. Enter your own hostnames without `https://`. The installer creates an admin automatically and displays the credentials once. Save them in a password manager and use the exact panel URL printed at the end.
 
 If you connect as `root` and `sudo` is not installed, omit `sudo` from the second command.
+
+On Ubuntu 26.04, after you confirm installation, the script refreshes APT indexes and checks that Nginx, its stream module, Certbot, nftables, and jq can be installed. Certbot requires the `universe` component. The separate `--check` command neither updates package indexes nor installs packages.
 
 ## Check an IP over SSH
 

@@ -830,6 +830,23 @@ if __name__ == "__main__":
 GW_HAPP_PROFILE
 }
 
+supports_install_os() {
+  case "$1:$2" in
+    debian:12|ubuntu:24.04|ubuntu:26.04) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+check_resolute_packages() {
+  [[ "${ID:-}:${VERSION_ID:-}" == ubuntu:26.04 ]] || return 0
+  phase_print 'Ubuntu 26.04: проверяю пакеты перед установкой.'
+  command -v apt-get >/dev/null || die 'В Ubuntu 26.04 не найден apt-get.'
+  LC_ALL=C apt-get -o APT::Update::Error-Mode=any update ||
+    die 'Не удалось обновить индексы APT. Службы GoWave не изменены.'
+  LC_ALL=C apt-get -s install nginx libnginx-mod-stream certbot nftables jq >/dev/null ||
+    die 'Не удалось разрешить пакеты GoWave. Проверьте источники Ubuntu 26.04 и наличие компонента universe. Службы GoWave не изменены.'
+}
+
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
@@ -849,7 +866,7 @@ GoWave Pro: панель, локальная нода и подписки за N
   bash gowave-pro.sh --check-happ-profile FILE  Проверить локальный JSON или файл со ссылкой Happ
   bash gowave-pro.sh --help      Справка
 
-Для Debian 12 и Ubuntu 24.04. Нужны два DNS-имени этого VPS
+Для Debian 12, Ubuntu 24.04 и Ubuntu 26.04. Нужны два DNS-имени этого VPS
 (панель + нода на одном домене, подписки на другом) и TCP 80/443.
 На обоих доменах отключите CDN-прокси. TLS выпускается и продлевается через Certbot.
 HELP
@@ -926,10 +943,8 @@ fi
 
 [[ -r /etc/os-release ]] || die 'Не удалось определить дистрибутив.'
 . /etc/os-release
-case "${ID:-}:${VERSION_ID:-}" in
-  debian:12|ubuntu:24.04) ;;
-  *) die 'Этот сценарий рассчитан на Debian 12 и Ubuntu 24.04.' ;;
-esac
+supports_install_os "${ID:-}" "${VERSION_ID:-}" ||
+  die 'Этот сценарий рассчитан на Debian 12, Ubuntu 24.04 и Ubuntu 26.04.'
 for cmd in curl ss systemctl mktemp sha256sum python3; do
   command -v "$cmd" >/dev/null || die "Не найдена команда $cmd."
 done
@@ -1415,6 +1430,9 @@ installer.write_text(code.replace(anchor, anchor + settings), encoding="utf-8")
 GW_RESOURCE_PROFILE
   bash -n "$tmp/install.sh"
 fi
+
+# Run package resolution before stopping any existing services.
+check_resolute_packages
 
 # DNS can change while the upstream files are fetched.
 if [[ $GW_PRO_DOMAIN_PRESET == yes ]]; then

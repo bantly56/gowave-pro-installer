@@ -4,6 +4,12 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Ubuntu 26.04 LTS
+
+- **Что изменилось / Changed:** установщик допускает Ubuntu 26.04 Resolute, включая 26.04.x. Debian 12 и Ubuntu 24.04 сохранены. / Adds Ubuntu 26.04 Resolute (including point releases), retaining Debian 12 and Ubuntu 24.04.
+- **Предварительная проверка / Preflight:** после подтверждения на 26.04 проверяет разрешение зависимостей APT до остановки старых служб. / On 26.04, checks APT dependency resolution after confirmation and before stopping services.
+- **Проверено / Verified:** офлайн-проверки выбора ОС и успешного/неуспешного разрешения пакетов на заглушках. Полный прогон на VPS ещё не подтверждён. / Offline OS selection and package preflight fixtures passed; live VPS deployment is not yet verified.
+
 ## 2026-12-21 · Автопроверки / Continuous integration
 
 - **Что добавлено / Added:** GitHub Actions проверяет синтаксис Bash и запускает три офлайн-набора тестов при изменениях в `main` и в запросах на слияние. / Runs Bash syntax and all three offline test suites on pushes and pull requests to `main`.

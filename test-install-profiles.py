@@ -4,6 +4,7 @@ import base64
 import copy
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -32,6 +33,53 @@ assert cli("--check-happ-profile").returncode != 0
 
 with tempfile.TemporaryDirectory() as name:
     t = Path(name)
+    # Exercise the production --check entry point with OS data and system tools
+    # isolated from the runner. No privileged operations or real APT calls.
+    fakebin = t / "bin"
+    fakebin.mkdir()
+    fake_env = {**os.environ, "PATH": f"{fakebin}:{os.environ['PATH']}", "APT_LOG": str(t / "apt.log")}
+    for name, body in (
+        ("systemctl", 'test "$1" = is-system-running && echo degraded\n'),
+        ("ss", 'exit 0\n'),
+        ("apt-get", 'printf "%s\\n" "$*" >>"$APT_LOG"\ncase "$*" in *update) exit "${APT_UPDATE_RESULT:-0}";; *) exit "${APT_SIM_RESULT:-0}";; esac\n'),
+    ):
+        f = fakebin / name
+        f.write_text("#!/usr/bin/env bash\n" + body)
+        f.chmod(0o755)
+    os_release = t / "os-release"
+    isolated = script.replace("/etc/os-release", str(os_release))
+    begin = isolated.index("for path in /opt/gowave", isolated.index("check_ports() {"))
+    end = isolated.index("busy=$(ss", begin)
+    guard = isolated[begin:end].replace("/opt/", str(t / "opt") + "/").replace("/etc/", str(t / "etc") + "/")
+    isolated = isolated[:begin] + guard + isolated[end:]
+    isolated_script = t / "isolated-gowave.sh"
+    isolated_script.write_text(isolated, encoding="utf-8")
+    for distro, version, ok in (
+        ("ubuntu", "26.04", True), ("ubuntu", "24.04", True), ("debian", "12", True),
+        ("ubuntu", "26.10", False), ("debian", "13", False), ("ubuntu", "26.04.1", False),
+    ):
+        os_release.write_text(f'ID={distro}\nVERSION_ID="{version}"\nPRETTY_NAME="Fixture {distro} {version}.1"\n')
+        p_check = subprocess.run(["bash", str(isolated_script), "--check"], env=fake_env, text=True, capture_output=True, timeout=5)
+        assert (p_check.returncode == 0) == ok, p_check
+        assert ("Проверка пройдена" in p_check.stdout) == ok, p_check
+        assert not (t / "apt.log").exists(), "--check must not call apt-get"
+
+    resolver = script[script.index("check_resolute_packages() {"):script.index("usage() {")]
+    prereq = 'die() { printf "%s\\n" "$*" >&2; exit 1; }; phase_print() { :; };\n'
+    for version, update_rc, sim_rc, status, expected in (
+        ("24.04", "0", "0", 0, []),
+        ("26.04", "0", "0", 0, ["-o APT::Update::Error-Mode=any update", "-s install nginx libnginx-mod-stream certbot nftables jq"]),
+        ("26.04", "1", "0", 1, ["-o APT::Update::Error-Mode=any update"]),
+        ("26.04", "0", "100", 1, ["-o APT::Update::Error-Mode=any update", "-s install nginx libnginx-mod-stream certbot nftables jq"]),
+    ):
+        apt_log = t / "apt.log"
+        apt_log.unlink(missing_ok=True)
+        args = ["bash", "-c", prereq + resolver + 'ID=ubuntu VERSION_ID="$1"; check_resolute_packages', "_", version]
+        p_resolver = subprocess.run(args, env={**fake_env, "APT_UPDATE_RESULT":update_rc, "APT_SIM_RESULT":sim_rc},
+                                    text=True, capture_output=True, timeout=5)
+        assert p_resolver.returncode == status, p_resolver
+        assert (apt_log.read_text().splitlines() if apt_log.exists() else []) == expected, p_resolver
+
     free_domains = t / "free.py"
     free_domains.write_text(heredoc("GW_FREE_DOMAINS"), encoding="utf-8")
     good = subprocess.check_output(["python3",str(free_domains),"8.8.8.8"],text=True).split()

@@ -29,6 +29,8 @@
 | Функция | Назначение / Purpose |
 | --- | --- |
 | `die()` | Пишет ошибку в stderr и завершает запуск с кодом 1. / Reports the error to stderr and exits with status 1. |
+| `supports_install_os()` | Разрешает только Debian 12, Ubuntu 24.04 и Ubuntu 26.04 по `ID` и `VERSION_ID`. / Allows only Debian 12, Ubuntu 24.04 and Ubuntu 26.04 by OS ID and version. |
+| `check_resolute_packages()` | На Ubuntu 26.04 после подтверждения обновляет индексы APT и симулирует установку зависимостей до остановки служб; пакеты не устанавливает. / After confirmation on Ubuntu 26.04, refreshes APT indexes and simulates dependency installation before stopping services; installs no packages. |
 | `usage()` | Печатает параметры запуска. / Prints the command-line options. |
 | `phase_print()` | Выводит название текущего этапа, не перенаправляя весь вывод в лог. / Prints a phase label without redirecting the full console output. |
 | `check_dns_plan()` | Запускает DNS-проверку с лимитом 30 секунд. Требует два разных домена и точное совпадение обоих наборов адресов с ожидаемыми. / Runs a bounded DNS check and requires both distinct names to resolve to exactly the expected address set. |
