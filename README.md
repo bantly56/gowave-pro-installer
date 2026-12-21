@@ -2,7 +2,7 @@
 
 **Панель, нода и подписки за Nginx. Один скрипт, два домена, четыре транспорта.**
 
-[English](README.en.md) · [Скрипт](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave)
+[English](README.en.md) · [Скрипт](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [Что изменилось](CHANGELOG.md) · [Функции](FUNCTIONS.md)
 
 | Транспорт | Публичный адрес | Порт |
 | --- | --- | --- |

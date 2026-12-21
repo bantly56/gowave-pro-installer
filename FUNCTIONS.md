@@ -1,0 +1,54 @@
+# Функции установщика / Installer reference
+
+[Инструкция](README.md) · [English guide](README.en.md) · [Журнал изменений / Changelog](CHANGELOG.md)
+
+Справочник относится к [gowave-pro.sh](gowave-pro.sh). Встроенные функции не являются публичным API: оператор запускает команды ниже, а не вызывает функции напрямую. / The functions are internal; use the commands below.
+
+## Команды / Commands
+
+| Команда | Что делает / What it does |
+| --- | --- |
+| `--help` | Показывает справку, ничего не меняет. / Displays help without changing the host. |
+| `--check` | Проверяет систему, зависимости и свободные локальные порты; не устанавливает пакеты и не проверяет DNS. / Checks system, dependencies and local listeners without installing anything or checking DNS. |
+| `--check-dns PANEL SUB VPS_IP [VPS_IP_2]` | Сверяет DNS обоих доменов с указанными адресами. Не подтверждает доступность портов извне. / Matches both names against the supplied IPv4/IPv6 addresses, without testing external reachability. |
+| `--check-replace` | Ищет поддерживаемые панели, службы, контейнеры и конфигурации Nginx. Ничего не останавливает и не переносит. / Inventories the previous stack without stopping or moving anything. |
+| Без аргументов / No arguments | Ставит панель, локальную ноду и подписки на чистый VPS после подтверждения. / Deploys the panel, local node and subscription page on a clean VPS after confirmation. |
+| `--replace-panels` | После проверки DNS и подтверждения сохраняет старую установку и разворачивает новую без импорта пользователей, ключей или подписок. / Archives a recognized deployment and starts a fresh install without migrating data. |
+| `--test-renewal` | Запускает пробное продление Certbot только для сертификата GoWave. Новый боевой сертификат не устанавливается. / Runs Certbot's dry run for the GoWave lineage only. |
+
+## Bash: управление запуском / Execution
+
+| Функция | Назначение / Purpose |
+| --- | --- |
+| `die()` | Пишет ошибку в stderr и завершает запуск с кодом 1. / Reports the error to stderr and exits with status 1. |
+| `usage()` | Печатает параметры запуска. / Prints the command-line options. |
+| `phase_print()` | Выводит название текущего этапа, не перенаправляя весь вывод в лог. / Prints a phase label without redirecting the full console output. |
+| `check_dns_plan()` | Запускает DNS-проверку с лимитом 30 секунд. Требует два разных домена и точное совпадение обоих наборов адресов с ожидаемыми. / Runs a bounded DNS check and requires both distinct names to resolve to exactly the expected address set. |
+| `lock_installer()` | Берёт локальную блокировку `flock` в `/run/gowave-pro`. Срабатывает для установки и замены, не для других установщиков. / Blocks concurrent runs of this installer; it does not coordinate with other installers. |
+| `check_ports()` | Проверяет, что после подготовки свободны TCP 80, 443 и 18501–18503. Не меняет фаервол. / Checks the local required TCP ports without changing the firewall. |
+| `on_exit()` | Возвращает исходный код выхода, удаляет временные файлы и, если граница отката ещё не пройдена, вызывает `rollback_preflight()`. / Preserves the exit code, removes temporary files and invokes rollback only before the upstream boundary. |
+
+## Bash: замена и восстановление / Replacement and recovery
+
+| Функция | Назначение / Purpose |
+| --- | --- |
+| `replacement_plan()` | Собирает список распознанных старых компонентов. При неизвестном активном конфиге Nginx отказывается от действий. / Inventories recognized components and refuses unrecognized active Nginx configurations. |
+| `archive_path()` | Записывает намерение перенести путь, затем переносит его в резервную папку, сохраняя исходную структуру. / Records move intent and moves the path under the backup directory at its original relative location. |
+| `prepare_replacement()` | Сохраняет конфигурацию Nginx, состояния служб и Docker, останавливает старый стек и убирает распознанные файлы с рабочих путей. Docker-тома не удаляет. / Captures service and container state, stops the old stack and archives recognized files without deleting Docker volumes. |
+| `rollback_preflight()` | Возвращает перенесённые файлы, состояние служб, правила перезапуска Docker и рабочий Nginx. Не перезаписывает уже занятые пути; записывает итог в `phase`. / Restores files and runtime state where possible, refuses occupied destinations and records the outcome. |
+
+**Граница отката.** Автооткат работает только до запуска штатного установщика GoWave. После этой границы для полного возврата нужен снимок VPS. / After the upstream installer starts, use a VPS snapshot for full recovery.
+
+## Встроенный Python и расширения GoWave / Embedded helpers and upstream extensions
+
+| Функция | Назначение / Purpose |
+| --- | --- |
+| `domain()` | Нормализует DNS-имя и проверяет допустимые имена и длины меток. / Normalizes and validates a DNS name. |
+| `addresses()` | Читает набор IPv4/IPv6 через системный резолвер VPS. / Reads addresses via the VPS resolver. |
+| `fmt()` | Выводит отсортированный список IP для сообщения об ошибке. / Formats a sorted IP set for diagnostics. |
+| `replace()` (Python) | Меняет только один ожидаемый фрагмент закреплённого upstream-скрипта; если структура не совпала, останавливается. / Changes one expected anchor in the pinned upstream installer and stops on a mismatch. |
+| `gw_transport_ids()` | Сохраняет идентификаторы четырёх входов из GoWave API и останавливается, если ожидаемого набора нет. / Obtains the four expected inbound IDs from the GoWave API. |
+| `gw_transport_hosts()` | Регистрирует TLS-хосты WebSocket, XHTTP и gRPC на публичном TCP 443. Проверяет совпадение уже существующей записи. / Provisions the three TLS hosts and validates matching existing entries. |
+| `extended_configure_node()` | Штатная функция GoWave с изменениями: передаёт локальной ноде все четыре входа и ждёт запуска их портов. / Upstream function adapted to activate and check all four inbounds on the local node. |
+
+Расширения также добавляют маршруты Nginx и привязывают четыре входа к группе **Gowave Reality**. Остальные функции штатного установщика относятся к [upstream GoWave](https://github.com/aaaSaZaN/gowave), а не к этому файлу. / The extensions also add Nginx routes and assign the inbounds to the **Gowave Reality** squad. Other vendor functions live upstream.

@@ -2,7 +2,7 @@
 
 **Panel, node and subscriptions behind Nginx. One script, two hostnames, four transports.**
 
-[Русский](README.md) · [Installer](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave)
+[Русский](README.md) · [Installer](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [Changelog](CHANGELOG.md) · [Function reference](FUNCTIONS.md)
 
 | Transport | Public hostname | Port |
 | --- | --- | --- |

@@ -1,0 +1,33 @@
+# Журнал изменений / Changelog
+
+[Функции / Function reference](FUNCTIONS.md) · [Установка](README.md) · [English guide](README.en.md)
+
+При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
+
+## 2026-12-21 · Стабильность замены / Replacement hardening
+
+[Коммит / Commit](https://github.com/bantly56/gowave-pro-installer/commit/4ed755f5fe59ba8b7ee8ab2240cf730fe57b77d5)
+
+- **DNS до остановки панели / DNS checks before stopping the old panel.** `--check-dns` и `check_dns_plan()` сверяют оба домена с указанными IP. При несовпадении режим замены не отключает старый стек. / A mismatch blocks replacement before the old stack is stopped.
+- **Блокировка запуска / Concurrent-run guard.** `lock_installer()` не даёт двум копиям установщика одновременно менять VPS. / Prevents two concurrent installer instances from modifying the host.
+- **Откат этапа подготовки / Pre-install rollback.** `prepare_replacement()`, `archive_path()`, `rollback_preflight()` и `on_exit()` записывают этап и восстанавливают предыдущее состояние при сбое до запуска upstream. / Tracks the checkpoint and attempts recovery on failures before upstream execution.
+- **Проверка TLS / TLS renewal check.** `--test-renewal` проверяет только сертификат GoWave. / Limits the Certbot dry run to the GoWave certificate.
+- **Проверки / Verification.** Синтаксис Bash, генерация upstream в обоих режимах, DNS на тестовых данных и имитация восстановления. Живой VPS не использовался. / Bash syntax, both upstream-render paths, DNS fixtures and simulated recovery; no live deployment.
+
+## 2026-12-21 · Две команды по SSH / Two SSH commands
+
+[Коммит / Commit](https://github.com/bantly56/gowave-pro-installer/commit/407072e9d7fe893b1cd68844b01d6462f158d939)
+
+- В обеих инструкциях первая команда получает файл с GitHub, вторая запускает его. Чистый VPS и замена старой панели описаны отдельно. / Both guides show a download command followed by a separate execution command, with distinct clean-install and replacement examples.
+
+## 2026-12-21 · Чистая замена / Fresh replacement
+
+[Коммит / Commit](https://github.com/bantly56/gowave-pro-installer/commit/42e4cedc9157f2297645c47b79f67d72aa180bbf)
+
+- Добавлены `--check-replace` и `--replace-panels`: предпросмотр и новая установка без импорта старой базы; файлы и Docker-тома не удаляются. / Adds a preview and a clean deployment without importing old data; old files are archived and Docker volumes retained.
+
+## 2026-12-21 · Первый выпуск / Initial publication
+
+[Коммит / Commit](https://github.com/bantly56/gowave-pro-installer/commit/dc6e5c6f18996d64e703275a05252561c22d3900)
+
+- Панель GoWave, администратор, локальная нода, подписки, четыре транспорта на TCP 443 и автоматический HTTPS через Certbot. / GoWave panel, admin, local node, subscriptions, four transports on TCP 443 and automatic HTTPS through Certbot.
