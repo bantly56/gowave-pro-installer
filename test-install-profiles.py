@@ -82,12 +82,52 @@ with tempfile.TemporaryDirectory() as name:
 
     free_domains = t / "free.py"
     free_domains.write_text(heredoc("GW_FREE_DOMAINS"), encoding="utf-8")
-    good = subprocess.check_output(["python3",str(free_domains),"8.8.8.8"],text=True).split()
+    good = subprocess.check_output(["python3",str(free_domains),"8.8.8.8","sslip.io"],text=True).split()
     assert len(good)==2 and good[0].startswith("panel-") and good[1].startswith("sub-")
     assert good[0].removeprefix("panel-") == good[1].removeprefix("sub-")
     assert all(value.endswith("-8-8-8-8.sslip.io") for value in good)
     for invalid in ("192.168.10.1","127.0.0.1","224.10.0.1","2001:4860:4860::8888"):
-        assert subprocess.run(["python3",str(free_domains),invalid],capture_output=True).returncode != 0
+        assert subprocess.run(["python3",str(free_domains),invalid,"sslip.io"],capture_output=True).returncode != 0
+
+    # Exercise the actual shell menu and DNS fallback with offline resolver fixtures.
+    free_menu = script[script.index("make_free_domains() {"):script.index("happ_catalog_list() {")]
+    prologue = r"""
+set -eu
+die() { printf '%s\n' "$*" >&2; exit 1; }
+check_dns_plan() {
+    printf 'DNS %s %s %s\n' "$1" "$2" "$3"
+    case "$SCENARIO:$1:$2:$3" in
+      primary:panel-*.sslip.io:sub-*.sslip.io:8.8.8.8) return 0 ;;
+      fallback:panel-*.xip.nz:sub-*.xip.nz:8.8.8.8) return 0 ;;
+      manual:panel.example.org:sub.example.org:8.8.8.8) return 0 ;;
+      *) return 1 ;;
+    esac
+}
+"""
+    for scenario, answers, passed, tried in (
+        ("primary", "2\n8.8.8.8\n", ".sslip.io", ["sslip.io"]),
+        ("fallback", "2\n8.8.8.8\n", ".xip.nz", ["sslip.io", "xip.nz"]),
+        ("manual", "2\n8.8.8.8\n1\nPANEL.example.org.\nSUB.example.org.\n8.8.8.8\n", ".example.org", ["sslip.io", "xip.nz"]),
+        ("none", "2\n8.8.8.8\n0\n", "", ["sslip.io", "xip.nz"]),
+        ("invalid", "2\n127.0.0.1\n0\n", "", []),
+    ):
+        result = subprocess.run(
+            ["bash", "-c", prologue + free_menu +
+             'select_install_domains; printf "CHOSEN %s %s %s\\n" "$GW_PRO_PANEL" "$GW_PRO_SUB" "$GW_PRO_DOMAIN_PRESET"'],
+            input=answers, env={**os.environ, "SCENARIO": scenario}, text=True,
+            capture_output=True, timeout=5, check=True,
+        )
+        assert [line.split()[1].split(".", 1)[1] for line in result.stdout.splitlines()
+                if line.startswith("DNS ") and not line.endswith(".")] == [
+                    *tried, *(["example.org"] if scenario == "manual" else [])
+                ], result
+        picked = [line.split() for line in result.stdout.splitlines() if line.startswith("CHOSEN ")]
+        if passed:
+            assert len(picked) == 1 and picked[0][3] == "yes" and all(
+                value.endswith(passed) for value in picked[0][1:3]
+            ), result
+        else:
+            assert not picked and "Отменено." in result.stdout, result
 
     py = t / "routing.py"
     py.write_text(heredoc("GW_HAPP_PROFILE"), encoding="utf-8")

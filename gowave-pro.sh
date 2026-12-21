@@ -463,7 +463,9 @@ GOWAVE_BACKUP
 }
 
 make_free_domains() {
-  python3 - "$1" <<'GW_FREE_DOMAINS'
+  local zone=${2:-sslip.io}
+  case "$zone" in sslip.io|xip.nz) ;; *) return 1 ;; esac
+  python3 - "$1" "$zone" <<'GW_FREE_DOMAINS'
 import ipaddress
 import secrets
 import sys
@@ -474,47 +476,74 @@ try:
 except ValueError as exc:
     print(f"Автодомены: {exc}", file=sys.stderr)
     sys.exit(1)
-tail = f"{secrets.token_hex(4)}-{str(ip).replace('.', '-')}.sslip.io"
+tail = f"{secrets.token_hex(4)}-{str(ip).replace('.', '-')}.{sys.argv[2]}"
 print(f"panel-{tail} sub-{tail}")
 GW_FREE_DOMAINS
 }
 
+find_free_domains() {
+  local public_ip=$1 zone generated panel sub
+  for zone in sslip.io xip.nz; do
+    generated=$(make_free_domains "$public_ip" "$zone") || return 1
+    read -r panel sub <<<"$generated"
+    printf 'Проверяю DNS случайных имён в %s...\n' "$zone"
+    if check_dns_plan "$panel" "$sub" "$public_ip"; then
+      GW_PRO_PANEL=$panel
+      GW_PRO_SUB=$sub
+      return 0
+    fi
+    printf '%s: пара имён не прошла проверку DNS.\n' "$zone" >&2
+  done
+  return 1
+}
+
 select_install_domains() {
-  local selection public_ip generated
+  local selection public_ip panel sub
   GW_PRO_DOMAIN_PRESET=no
-  printf '%s\n' 'Домены панели и подписок:' \
-    '  1. Свои два домена (по умолчанию).' \
-    '  2. Бесплатные автоматические имена sslip.io по публичному IPv4.'
-  read -r -p 'Выберите 1 или 2 [1]: ' selection || die 'Не удалось прочитать вариант доменов.'
-  case "${selection:-1}" in
-    1)
-      if [[ $mode == replace ]]; then
-        read -r -p 'Домен панели и ноды: ' GW_PRO_PANEL || die 'Домен не введён.'
-        read -r -p 'Домен подписок: ' GW_PRO_SUB || die 'Домен не введён.'
+  while :; do
+    printf '%s\n' 'Домены панели и подписок:' \
+      '  1. Свои два домена (по умолчанию).' \
+      '  2. Бесплатные случайные поддомены с проверкой DNS (sslip.io, затем xip.nz).' \
+      '  0. Отмена.'
+    read -r -p 'Выберите 1, 2 или 0 [1]: ' selection || die 'Не удалось прочитать вариант доменов.'
+    case "${selection:-1}" in
+      0) printf 'Отменено.\n'; exit 0 ;;
+      1)
+        read -r -p 'Домен панели и ноды: ' panel || die 'Домен не введён.'
+        read -r -p 'Домен подписок: ' sub || die 'Домен не введён.'
         read -r -p 'Публичный IP VPS (если есть A и AAAA, два адреса через пробел): ' -a gw_ips ||
           die 'IP VPS не введён.'
-        [[ ${#gw_ips[@]} -ge 1 && ${#gw_ips[@]} -le 2 ]] || die 'Укажите один или два IP VPS.'
-        GW_PRO_PANEL=${GW_PRO_PANEL,,}
-        GW_PRO_PANEL=${GW_PRO_PANEL%.}
-        GW_PRO_SUB=${GW_PRO_SUB,,}
-        GW_PRO_SUB=${GW_PRO_SUB%.}
-        [[ $GW_PRO_PANEL != *. && $GW_PRO_SUB != *. ]] || die 'Лишняя точка в имени домена.'
-        GW_PRO_DOMAIN_PRESET=yes
-      fi ;;
-    2)
-      printf '%s\n' 'Имена содержат публичный IPv4, зависят от sslip.io и лимитов Let’s Encrypt.'
-      read -r -p 'Публичный IPv4 этого VPS: ' public_ip || die 'IP VPS не введён.'
-      generated=$(make_free_domains "$public_ip") || die 'Не удалось создать имена.'
-      read -r GW_PRO_PANEL GW_PRO_SUB <<<"$generated"
-      gw_ips=("$public_ip")
-      GW_PRO_DOMAIN_PRESET=yes ;;
-    *) die 'Неизвестный вариант доменов.' ;;
-  esac
-  if [[ $GW_PRO_DOMAIN_PRESET == yes ]]; then
-    check_dns_plan "$GW_PRO_PANEL" "$GW_PRO_SUB" "${gw_ips[@]}" ||
-      die 'Проверка DNS не пройдена, службы не тронуты.'
-    printf 'Панель: %s\nПодписки: %s\n' "$GW_PRO_PANEL" "$GW_PRO_SUB"
-  fi
+        if (( ${#gw_ips[@]} < 1 || ${#gw_ips[@]} > 2 )); then
+          printf '%s\n' 'Укажите один или два IP VPS.' >&2
+          continue
+        fi
+        panel=${panel,,}
+        panel=${panel%.}
+        sub=${sub,,}
+        sub=${sub%.}
+        if [[ $panel == *. || $sub == *. ]] ||
+           ! check_dns_plan "$panel" "$sub" "${gw_ips[@]}"; then
+          printf '%s\n' 'Свои домены не прошли проверку DNS. Проверьте имена и записи A/AAAA.' >&2
+          continue
+        fi
+        GW_PRO_PANEL=$panel
+        GW_PRO_SUB=$sub
+        break ;;
+      2)
+        printf '%s\n' 'Случайные имена содержат публичный IPv4 и зависят от стороннего DNS и лимитов Let’s Encrypt.'
+        read -r -p 'Публичный IPv4 этого VPS: ' public_ip || die 'IP VPS не введён.'
+        if ! find_free_domains "$public_ip"; then
+          printf '%s\n' 'Рабочая пара не найдена. Повторите попытку, укажите свои домены или отмените установку.' >&2
+          continue
+        fi
+        gw_ips=("$public_ip")
+        break ;;
+      *) printf '%s\n' 'Неизвестный вариант доменов.' >&2 ;;
+    esac
+  done
+  GW_PRO_DOMAIN_PRESET=yes
+  printf 'Панель: %s\nПодписки: %s\n' "$GW_PRO_PANEL" "$GW_PRO_SUB"
+  printf '%s\n' 'DNS совпадает. Доступность портов извне и выпуск TLS этой проверкой не подтверждаются.'
   export GW_PRO_PANEL GW_PRO_SUB GW_PRO_DOMAIN_PRESET
 }
 
@@ -850,7 +879,7 @@ check_resolute_packages() {
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
-  sudo bash gowave-pro.sh         Установка на чистый VPS
+  sudo bash gowave-pro.sh         Проверка VPS и интерактивная установка на чистый VPS
   bash gowave-pro.sh --check     Проверка VPS без установки
   bash gowave-pro.sh --check-dns PANEL SUB VPS_IP [VPS_IP_2]  Проверка A/AAAA
   bash gowave-pro.sh --check-ip VPS_IP [VPS_IP_2]  Сверка IP со списками Cheburcheck
@@ -1180,7 +1209,7 @@ fi
 cat <<'PROMPT'
 Понадобятся два DNS-имени: одно для панели и ноды, второе для подписок.
 Можно указать свои имена без CDN или сгенерировать бесплатные имена по IPv4.
-Домены вводятся в SSH. В режиме замены DNS проверяется до остановки старой панели.
+Мастер проверяет DNS до установки и до остановки старой панели.
 Он создаст администратора и покажет пароль один раз. Сохраните его.
 PROMPT
 select_install_domains

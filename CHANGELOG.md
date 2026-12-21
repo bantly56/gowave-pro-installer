@@ -4,6 +4,12 @@
 
 При каждом изменении установщика добавляйте запись: что изменилось, для чего это нужно, затронутые команды или функции и как проверяли. Новые или изменённые функции также описывайте в `FUNCTIONS.md`; изменения поведения установки отражайте в обеих инструкциях. / For installer changes, record what changed, why, affected commands or functions, and verification. Keep the function reference and both user guides in sync.
 
+## 2026-12-21 · Запуск одной командой и проверка доменов / One-command launch and DNS checks
+
+- **Быстрый старт / Quick start:** одна команда скачивает скрипт. Он проверяет VPS и открывает мастер с вопросами только после успеха. / One command downloads the script; it checks the VPS before opening the interactive wizard.
+- **Домены / Domains:** если DNS случайной пары sslip.io не совпадает с IPv4 VPS, мастер автоматически пробует xip.nz; свои имена также проверяются перед установкой. / If the random sslip.io pair fails DNS validation, the wizard tries xip.nz; it also validates custom hostnames before installation.
+- **Проверено / Verified:** офлайн-тесты выбора DNS-зоны, отказа обеих зон и возврата в меню; реальная выдача TLS не проверялась. / Offline fixtures cover fallback, both providers failing, and return to the menu; live TLS issuance was not tested.
+
 ## 2026-12-21 · Ubuntu 26.04 LTS
 
 - **Что изменилось / Changed:** установщик допускает Ubuntu 26.04 Resolute, включая 26.04.x. Debian 12 и Ubuntu 24.04 сохранены. / Adds Ubuntu 26.04 Resolute (including point releases), retaining Debian 12 and Ubuntu 24.04.

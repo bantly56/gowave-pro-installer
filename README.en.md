@@ -21,16 +21,13 @@
 
 1. Prepare a clean **Debian 12**, **Ubuntu 24.04**, or **Ubuntu 26.04** VPS with Bash, curl, Python 3 and systemd. Make TCP ports **80** and **443** reachable from the internet.
 2. Prepare two hostnames or choose automatic names at installation. For your own names, point A/AAAA to the VPS, disable CDN proxying and remove stale AAAA records.
-3. In an interactive SSH terminal, run the two commands **one at a time**. The first downloads the [installer from GitHub](gowave-pro.sh); the second runs it:
+3. In an interactive SSH terminal as `root`, paste **one command**:
 
 ```bash
-curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main/gowave-pro.sh' -o gowave-pro.sh
-sudo bash gowave-pro.sh
+curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main/gowave-pro.sh' -o gowave-pro.sh && bash gowave-pro.sh
 ```
 
-Run the second command only after the download succeeds. To check the VPS without installing anything, use `bash gowave-pro.sh --check`. Choose the hostnames, confirm installation, then select the resource and routing profiles. Enter your own hostnames without `https://`. The installer creates an admin automatically and displays the credentials once. Save them in a password manager and use the exact panel URL printed at the end.
-
-If you connect as `root` and `sudo` is not installed, omit `sudo` from the second command.
+The script downloads, checks the OS, required tools and local ports, and opens the interactive wizard only if those checks pass. If you are not `root`, replace `&& bash` with `&& sudo bash`. To check without installing, run `bash gowave-pro.sh --check` separately. Choose the hostnames, confirm installation, then select the resource and routing profiles. Enter your own hostnames without `https://`. The installer creates an admin automatically and displays the credentials once. Save them in a password manager and use the exact panel URL printed at the end.
 
 On Ubuntu 26.04, after you confirm installation, the script refreshes APT indexes and checks that Nginx, its stream module, Certbot, nftables, and jq can be installed. Certbot requires the `universe` component. The separate `--check` command neither updates package indexes nor installs packages.
 
@@ -49,7 +46,7 @@ The installer also offers the lookup after domain selection. It is off by defaul
 
 ## Installation choices
 
-**Domains.** Enter your own two names or generate two random [sslip.io](https://sslip.io/) names from the public VPS IPv4 address. The latter requires no registration or manual DNS records. The script checks that both names resolve to that IPv4 address. The names contain the public IP and depend on third-party DNS and Let's Encrypt rate limits; use your own domain for long-term service.
+**Domains.** Enter your own names, or let the wizard generate two random subdomains for the public VPS IPv4 address. It tries [sslip.io](https://nip.io/) first and [xip.nz](https://ec.btit.nz/index.php/xip) if the first pair fails DNS validation. Both names must resolve to exactly the entered IP; if neither pair passes, the wizard offers another attempt or your own names. There is no registration or domain purchase. The names contain the public IP. DNS success does not confirm external port access or that Let's Encrypt will issue a certificate. For long-term use, prefer your own domain.
 
 **Panel resources.** The default lightweight profile uses 2 background workers instead of 12, polls the node every 30 seconds instead of 15, and caps the subscription user cache at 512 instead of 10,000. It reduces background work and bounds cache size; bulk jobs may take longer and statistics may lag. The standard profile leaves GoWave defaults unchanged. Subscriptions and all four transports remain enabled. Live CPU/RAM savings have not been measured.
 
@@ -104,13 +101,12 @@ The script fetches the selected YAML and saves a **named template under Subscrip
 On a dedicated VPN server, replacement mode recognizes typical **3x-ui / 3x-ui-pro, GoWave and Remnawave** deployments. Take a VPS snapshot first: old VPN connections will be interrupted.
 
 ```bash
-curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main/gowave-pro.sh' -o gowave-pro.sh
-sudo bash gowave-pro.sh --replace-panels
+curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main/gowave-pro.sh' -o gowave-pro.sh && bash gowave-pro.sh --replace-panels
 ```
 
 For a read-only preview, run `sudo bash gowave-pro.sh --check-replace` separately. To confirm replacement, type `REPLACE VPN PANELS`. The script keeps previous files under `/root/gowave-replaced.*`, stops recognized services and containers, then starts a new GoWave installation with an empty database and a new admin. Users, VPN credentials and subscriptions are not migrated. Docker volumes and existing TLS certificates are not deleted; old containers are kept stopped. Replacement stops if the web server configuration is not recognized or Caddy/Apache is present.
 
-Before stopping the old panel, the script checks DNS: it asks for both of your own hostnames and the public VPS IP, or just a public IPv4 when generating sslip.io names. If the VPS has both A and AAAA records, enter both IP addresses separated by a space. Both hostnames must resolve exclusively to the listed addresses. Run the same read-only DNS check separately with:
+Before stopping the old panel, the script checks DNS: it asks for both of your own hostnames and the public VPS IP, or just a public IPv4 when generating automatic names. If the VPS has both A and AAAA records, enter both IP addresses separated by a space. Both hostnames must resolve exclusively to the listed addresses. Run the same read-only DNS check separately with:
 
 ```bash
 bash gowave-pro.sh --check-dns panel.example.com sub.example.com YOUR_VPS_IP

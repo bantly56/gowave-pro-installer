@@ -88,8 +88,9 @@
 
 | Функция | Назначение / Purpose |
 | --- | --- |
-| `make_free_domains()` | Проверяет публичный IPv4 и генерирует случайную пару имён sslip.io. / Validates a public IPv4 and generates paired sslip.io names. |
-| `select_install_domains()` | Показывает выбор доменов; проверяет DNS автоматических имён и всех имён в режиме замены. / Selects the domain mode and checks generated names and all replacement names. |
+| `make_free_domains()` | Проверяет публичный IPv4 и генерирует случайную пару имён в разрешённой DNS-зоне. / Validates a public IPv4 and generates paired names in an allowed DNS zone. |
+| `find_free_domains()` | Пробует sslip.io, затем xip.nz; возвращает первую пару, для которой оба имени указывают ровно на IPv4 VPS. / Tries sslip.io then xip.nz and accepts only a pair resolving exclusively to the VPS IPv4. |
+| `select_install_domains()` | Даёт выбрать свои или случайные имена, проверяет DNS до установки и возвращает к меню, если проверка не пройдена. / Lets the user pick custom or random names, checks DNS before installation, and returns to the menu on failure. |
 | `select_install_profiles()` | Сохраняет выбор режима ресурсов и предварительно проверяет выбранный профиль Happ. / Selects resource settings and validates the chosen Happ profile before installation. |
 | `make_profile()` | Собирает стандартный профиль Happ для полного VPN, LAN или RU-доменов. / Builds the full VPN, LAN-direct or RU-domain-direct Happ profile. |
 | `unique_object()` | Отклоняет повторяющиеся JSON-ключи в пользовательском файле. / Rejects duplicate keys in a custom profile. |
