@@ -24,6 +24,17 @@ sudo bash gowave-pro.sh
 
 The check does not install anything. On the second command, type `yes` and enter the two hostnames without `https://`. The installer creates an admin automatically and displays the credentials once. Save them in a password manager and use the exact panel URL printed at the end.
 
+## Clean replacement of an existing panel
+
+On a dedicated VPN server, replacement mode recognizes typical **3x-ui / 3x-ui-pro, GoWave and Remnawave** deployments. Take a VPS snapshot first: old VPN connections will be interrupted.
+
+```bash
+sudo bash gowave-pro.sh --check-replace
+sudo bash gowave-pro.sh --replace-panels
+```
+
+The first command previews what was recognized and changes nothing. The second requires typing `REPLACE VPN PANELS`. It keeps previous files under `/root/gowave-replaced.*`, stops recognized services and containers, then starts a new GoWave installation with an empty database and a new admin. Users, VPN credentials and subscriptions are not migrated. Docker volumes and existing TLS certificates are not deleted; old containers are kept stopped. Replacement stops if the web server configuration is not recognized or Caddy/Apache is present.
+
 ## What gets configured
 
 - GoWave with SQLite, a local node, Nginx and the subscription page.
@@ -40,7 +51,7 @@ The check does not install anything. On the second command, type `yes` and enter
 | The node does not start | `sudo journalctl -u gowave-node -n 50`. |
 | Check certificate renewal | `systemctl list-timers --all 'certbot*'` and `sudo certbot renew --dry-run`. |
 
-Do not delete the panel data if installation fails. The script does not upgrade, migrate or overwrite an existing deployment.
+Do not delete the panel data if installation fails. Replacement does not migrate data. If it fails after stopping the old panel, keep the backup directory and restore the VPS snapshot for a full rollback. Replacement has not been tested on a live VPS.
 
 ## Status and limitations
 
