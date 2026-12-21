@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as d:
     expected = hashlib.sha256((fixture + '\n').encode()).hexdigest()
     current = code
     code = re.sub(r'digest=[A-Za-z0-9_]+', f'digest={expected}', code)
-    out = run(f"""
+    harness = f"""
 tmp={quote(d)}
 fixture={quote(fixture)}
 uname() {{ echo x86_64; }}
@@ -61,11 +61,12 @@ curl() {{
   done
   return 7
 }}
-run_packaged_3xui --status --json
-""")
+"""
+    for mode in ('--status', '--repair-plan'):
+        out = run(harness + 'run_packaged_3xui ' + mode + ' --json\n')
+        assert out.returncode == 17 and out.stdout.splitlines() == [mode, '--json'], out
+        assert 'Установка 3x-ui' not in out.stderr, out
     code = current
-    assert out.returncode == 17 and out.stdout.splitlines() == ['--status', '--json'], out
-    assert 'Установка 3x-ui' not in out.stderr, out
 print('PASS: the checksum-verified module receives diagnostic flags and preserves its exit status.')
 
 print('PASS: GoWave default, 3x-ui, invalid input, cancel, EOF, both architectures, unsupported CPU, bad hash and failed download.')

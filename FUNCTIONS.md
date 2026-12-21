@@ -149,3 +149,5 @@
 Модуль 3x-ui 1.1.1: `xuiChooseCatalog` предлагает именованный каталог Happ, `xuiReadCatalog` проверяет закреплённый JSON, `xuiEncodeCatalog` формирует заголовок подписки. `xuiHTTPSHTTP01Config` учитывает длинные домены в Nginx; `xuiRenderGateway` сохраняет это при переходе на TLS.
 
 `--status-3xui [--json]` запускает проверенную сборку модуля в режиме локального отчёта. / Runs the verified module in local-report mode. Nonzero exit means a failed check or unavailable diagnostics.
+
+`--repair-plan-3xui [--json]` строит локальный план для управляемой установки: настройки не применяются. / Generates a local plan for a managed installation, without applying changes.

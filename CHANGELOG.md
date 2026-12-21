@@ -6,6 +6,11 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 3x-ui 1.1.3 · Предпросмотр ремонта / Repair preview
+
+- Команда `--repair-plan-3xui [--json]` предлагает порядок действий без переустановки: сначала локальная панель, затем Nginx, публичный сертификат, порты и таймер. Не читает базу или приватные ключи и не перезапускает службы.
+- Added a read-only repair preview. Offline tests cover healthy and partial deployments, missing or expiring certificates, and rejection of certificate paths outside the managed archive.
+
 ## 3x-ui 1.1.2 · Диагностика / Diagnostics
 
 - `--status-3xui [--json]` разделяет проверки панели, подписок, Nginx, портов и таймера продления. Вывод не содержит паролей, доменов или приватных ссылок.

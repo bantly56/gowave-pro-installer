@@ -1008,19 +1008,19 @@ choose_panel() {
 run_packaged_3xui() {
   local arch digest asset
   case "$(uname -m)" in
-    x86_64|amd64) arch=amd64; digest=a0866b4cb3d6df31320e3c43ae5d23ced1137b6d98bd428f40689fcb0ca79062 ;;
-    aarch64|arm64) arch=arm64; digest=8fad7e1b33a98cb5f8505185835489e7a7d097941fa54a1c45e619139d233587 ;;
+    x86_64|amd64) arch=amd64; digest=948356c4d78d658d4b07d95104c44c07e314e6884103e5a9eae01116cb3c6f07 ;;
+    aarch64|arm64) arch=arm64; digest=f27e87eb835e7b8dc8908f0153b68b71f5b45975cdc75b403528de31843c2e71 ;;
     *) die 'Режим 3x-ui поддерживает Linux amd64 и arm64.' ;;
   esac
   asset="$tmp/gowave-3xui"
   curl -q --proto '=https' --proto-redir '=https' -fLsS \
     --connect-timeout 15 --max-time 120 --max-filesize 20971520 --retry 2 -o "$asset" \
-    "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.1.2/gowave-3xui-linux-$arch" ||
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.1.3/gowave-3xui-linux-$arch" ||
     die 'Не удалось скачать модуль 3x-ui.'
   printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
     die 'Контрольная сумма модуля 3x-ui не совпала. Модуль не запущен.'
   chmod 0700 -- "$asset" || die 'Не удалось подготовить модуль 3x-ui.'
-  if [[ ${1:-} == --status ]]; then
+  if [[ ${1:-} == --status || ${1:-} == --repair-plan ]]; then
     "$asset" "$@"
   else
     "$asset" || die 'Установка 3x-ui не подтверждена.'
@@ -1039,6 +1039,7 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --test-renewal  Пробное продление только сертификата GoWave
   sudo bash gowave-pro.sh --status [--json]  Локальная диагностика GoWave
   sudo bash gowave-pro.sh --status-3xui [--json]  Локальная диагностика 3x-ui
+  sudo bash gowave-pro.sh --repair-plan-3xui [--json]  Предпросмотр ремонта 3x-ui без изменений
   sudo bash gowave-pro.sh --backup           Копия SQLite и конфигурации
   sudo bash gowave-pro.sh --verify-backup FILE  Проверка архива и .sha256
   sudo bash gowave-pro.sh --prepare-restore FILE  Извлечь проверенную копию отдельно
@@ -1074,9 +1075,11 @@ case "${1:-}" in
     shift
     check_dns_plan "$@" || die 'Проверка DNS не пройдена.'
     exit 0 ;;
-  --status-3xui)
-    [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die 'Используйте --status-3xui [--json].'
-    (( EUID == 0 )) || die 'Запустите --status-3xui с sudo.'
+  --status-3xui|--repair-plan-3xui)
+    [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die "Используйте $1 [--json]."
+    module_action=--status
+    [[ $1 != --repair-plan-3xui ]] || module_action=--repair-plan
+    (( EUID == 0 )) || die "Запустите $1 с sudo."
     [[ -f /etc/x-ui/x-ui.db && ! -L /etc/x-ui/x-ui.db ]] || die 'Не найдена стандартная установка 3x-ui.'
     for cmd in curl mktemp sha256sum; do
       command -v "$cmd" >/dev/null || die "Не найдена команда $cmd."
@@ -1086,7 +1089,7 @@ case "${1:-}" in
     trap on_exit EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    run_packaged_3xui --status "$@"
+    run_packaged_3xui "$module_action" "$@"
     exit 0 ;;
   --status)
     if [[ $# -eq 1 ]]; then status_report text
