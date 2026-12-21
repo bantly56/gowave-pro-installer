@@ -6,6 +6,11 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-21 · Подтверждение запуска 3x-ui / 3x-ui install confirmation
+
+- Последний вопрос использует `1` для запуска или `0` для отмены. Непонятный ввод вызывает повторный вопрос, а не «Установка отменена». / The final prompt uses `1` to install or `0` to cancel. Unrecognized input is prompted again.
+- Проверены оба подтверждения в Linux-псевдотерминале, включая CR/LF, вставку, повторный ввод и отмену. / Both confirmations were exercised in a Linux PTY with CR/LF, pasted input, retry and cancellation.
+
 ## 2026-12-21 · Подтверждение HTTPS 3x-ui / 3x-ui HTTPS confirmation
 
 - `1` включает HTTPS, `2` оставляет только SSH, `0` отменяет установку. Пустой или нераспознанный ввод вызывает повторный вопрос. / `1` enables HTTPS, `2` selects SSH only, `0` cancels installation. Blank or unrecognized input is prompted again.

@@ -33,7 +33,7 @@ In GoWave mode, the wizard checks the OS, required tools and local ports before 
 
 On Ubuntu 26.04, after you confirm installation, the script refreshes APT indexes and checks that Nginx, its stream module, Certbot, nftables, and jq can be installed. Certbot requires the `universe` component. The separate `--check` command neither updates package indexes nor installs packages.
 
-The **3x-ui preview** installs the official stable [3x-ui v3.12.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.12.0) on a dedicated clean VPS. The wizard offers a free hostname by default, a custom hostname, or SSH access only. For a public HTTPS panel it validates DNS and configures Nginx and Certbot. If that fails, SSH access remains available. The subscription service listens on localhost; no VPN inbounds are created. Diagnostics, backup commands and `--replace-panels` still apply only to GoWave.
+The **3x-ui preview** installs the official stable [3x-ui v3.12.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.12.0) on a dedicated clean VPS. The wizard offers a free hostname by default, a custom hostname, or SSH access only. Enter `1` at both prompts to consent to HTTPS and to start the installation. For a public HTTPS panel it validates DNS and configures Nginx and Certbot. If that fails, SSH access remains available. The subscription service listens on localhost; no VPN inbounds are created. Diagnostics, backup commands and `--replace-panels` still apply only to GoWave.
 
 The 3x-ui option passed offline tests. Full VPS installation and certificate issuance have not yet been verified.
 
