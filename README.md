@@ -1,10 +1,10 @@
-# GoWave Pro Installer
+# VPN Panel Installer
 
 [![Offline tests](https://github.com/bantly56/gowave-pro-installer/actions/workflows/offline.yml/badge.svg?branch=main)](https://github.com/bantly56/gowave-pro-installer/actions/workflows/offline.yml)
 
-**Панель, нода и подписки за Nginx. Один скрипт, два домена, четыре транспорта.**
+**GoWave или 3x-ui на своём VPS. Один установщик с выбором панели, автоматическим HTTPS и подписками.**
 
-[English](README.en.md) · [Скрипт](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [Что изменилось](CHANGELOG.md) · [Функции](FUNCTIONS.md)
+[English](README.en.md) · [Скрипт](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [3x-ui](https://github.com/MHSanaei/3x-ui) · [Что изменилось](CHANGELOG.md) · [Функции](FUNCTIONS.md)
 
 > [!TIP]
 > **Проверьте IP VPS на блокировки**
@@ -21,7 +21,7 @@
 
 Одна команда открывает меню: **1. GoWave**, **2. 3x-ui**, **0. Выход**. Выбор **GoWave** оставляет прежний мастер с Nginx, доменами и подписками.
 
-Нужна помощь с установкой? [Сообщество GoWave Pro в Telegram](https://t.me/+APubecURIBA2MzNi) — инструкции, обновления и тема «Помощь».
+Нужна помощь с установкой? [Сообщество VPN Panel Installer в Telegram](https://t.me/+APubecURIBA2MzNi) — инструкции, обновления и тема «Помощь».
 
 1. Подготовьте чистый VPS с **Debian 12**, **Ubuntu 24.04** или **Ubuntu 26.04**, Bash, curl, Python 3 и systemd. Для режима GoWave порты TCP **80** и **443** должны быть доступны из интернета.
 2. При новой установке GoWave по умолчанию предлагаются бесплатные автоматические имена с проверкой DNS; можно выбрать свои два домена. Для своих доменов направьте A/AAAA на VPS, отключите CDN и уберите неверные AAAA-записи.

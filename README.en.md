@@ -1,10 +1,10 @@
-# GoWave Pro Installer
+# VPN Panel Installer
 
 [![Offline tests](https://github.com/bantly56/gowave-pro-installer/actions/workflows/offline.yml/badge.svg?branch=main)](https://github.com/bantly56/gowave-pro-installer/actions/workflows/offline.yml)
 
-**Panel, node and subscriptions behind Nginx. One script, two hostnames, four transports.**
+**Install GoWave or 3x-ui on your VPS. One installer with a panel selector, automatic HTTPS and subscriptions.**
 
-[Русский](README.md) · [Installer](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [Changelog](CHANGELOG.md) · [Function reference](FUNCTIONS.md)
+[Русский](README.md) · [Installer](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [3x-ui](https://github.com/MHSanaei/3x-ui) · [Changelog](CHANGELOG.md) · [Function reference](FUNCTIONS.md)
 
 > [!TIP]
 > **Check your VPS IP against blocklists**
