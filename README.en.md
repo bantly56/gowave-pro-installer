@@ -136,6 +136,18 @@ This checks responses from the VPS resolver, not external access to TCP 80/443. 
 - A **Let's Encrypt** certificate covering both hostnames. Certbot obtains it via HTTP-01 and renews it via a systemd timer; Nginx reloads its configuration after renewal. Keep TCP 80 reachable.
 - The transport backends bind to loopback. Do not expose ports 2222 or 18501–18503 to the internet.
 
+## Local Xray config editor
+
+New GoWave installations include **Xray Config Studio**; existing servers can add it with `sudo bash gowave-pro.sh --install-xray-editor`. 3x-ui also has its own built-in editor.
+
+From your computer, open the SSH tunnel:
+
+```bash
+ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:17892:127.0.0.1:17892 root@VPS_IP gowave-xray-editor
+```
+
+Open `http://127.0.0.1:17892/`. The page imports, assembles, and exports draft JSON without uploading it or applying changes. Browser checks are structural; run the Xray core's configuration test before applying. Press Ctrl+C to stop the editor. The `--html` mode also works offline.
+
 ## Diagnostics and backups
 
 ```bash

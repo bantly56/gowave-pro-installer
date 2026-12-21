@@ -1027,6 +1027,49 @@ run_packaged_3xui() {
   fi
 }
 
+install_xray_editor() {
+  local arch sha source parent target stage
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64; sha=db220a4083242b371c2a42feb833e011bab73ff6ca0e46cd3f9958e3fb3c8727 ;;
+    aarch64|arm64) arch=arm64; sha=e5921301117e8a2d03e36c067483afd576fc855d7a1edd0d06a364106a2b1007 ;;
+    *) printf '%s\n' 'Редактор поддерживает Linux amd64 и arm64.' >&2; return 1 ;;
+  esac
+  parent=/usr/local/bin
+  target=$parent/gowave-xray-editor
+  [[ -d $parent && ! -L $parent && $(stat -c '%u:%a' -- "$parent") =~ ^0:(755|750|700)$ ]] ||
+    { printf '%s\n' 'Небезопасный каталог для редактора.' >&2; return 1; }
+  if [[ -e $target || -L $target ]]; then
+    [[ -f $target && ! -L $target && -x $target ]] &&
+      printf '%s  %s\n' "$sha" "$target" | sha256sum --check --status && return 0
+    printf '%s\n' 'Существующий редактор не совпадает с этой сборкой. Файл не заменён.' >&2
+    return 1
+  fi
+  source="$tmp/gowave-xray-editor"
+  curl -q --proto '=https' --proto-redir '=https' -fLsS --connect-timeout 10 --max-time 45 \
+    --max-filesize 15728640 --retry 1 -o "$source" \
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/xray-editor-v1.0.0/gowave-xray-editor-linux-$arch" ||
+    return 1
+  printf '%s  %s\n' "$sha" "$source" | sha256sum --check --status || {
+    printf '%s\n' 'Контрольная сумма редактора не совпала. Ничего не установлено.' >&2
+    return 1
+  }
+  stage=$(mktemp -d -- "$parent/.gowave-editor.XXXXXXXX") || return 1
+  if ! install -m 0755 -- "$source" "$stage/editor" || ! ln -T -- "$stage/editor" "$target"; then
+    rm -f -- "$stage/editor"
+    rmdir -- "$stage"
+    return 1
+  fi
+  rm -f -- "$stage/editor"
+  rmdir -- "$stage"
+}
+
+print_editor_hint() {
+  printf '%s\n' \
+    'Xray Config Studio установлен. Служба не запущена; публичный порт не открыт.' \
+    'С ПК: ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:17892:127.0.0.1:17892 root@IP_ВАШЕГО_VPS gowave-xray-editor' \
+    'В браузере: http://127.0.0.1:17892/'
+}
+
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
@@ -1039,6 +1082,7 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --test-renewal  Пробное продление только сертификата GoWave
   sudo bash gowave-pro.sh --status [--json]  Локальная диагностика GoWave
   sudo bash gowave-pro.sh --status-3xui [--json]  Локальная диагностика 3x-ui
+  sudo bash gowave-pro.sh --install-xray-editor  Установка локального редактора Xray
   sudo bash gowave-pro.sh --repair-plan-3xui [--json]  Предпросмотр ремонта 3x-ui без изменений
   sudo bash gowave-pro.sh --backup-3xui              Согласованная копия базы SQLite 3x-ui
   sudo bash gowave-pro.sh --verify-backup-3xui DIR   Проверка сохранённой копии 3x-ui
@@ -1077,6 +1121,20 @@ case "${1:-}" in
     command -v timeout >/dev/null && command -v python3 >/dev/null || die 'Нужны timeout и python3.'
     shift
     check_dns_plan "$@" || die 'Проверка DNS не пройдена.'
+    exit 0 ;;
+  --install-xray-editor)
+    [[ $# -eq 1 ]] || die 'Лишние аргументы.'
+    (( EUID == 0 )) || die 'Запустите --install-xray-editor с sudo.'
+    for cmd in curl stat install ln mktemp sha256sum flock; do
+      command -v "$cmd" >/dev/null || die "Не найдена команда $cmd."
+    done
+    lock_installer
+    tmp=$(umask 077; mktemp -d -- /tmp/gowave-editor.XXXXXXXX)
+    trap on_exit EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    install_xray_editor || die 'Редактор не установлен. Настройки панели не менялись.'
+    print_editor_hint
     exit 0 ;;
   --backup-3xui|--verify-backup-3xui|--prepare-restore-3xui)
     module_action=--backup
@@ -1831,3 +1889,10 @@ panel_path=$(runtime_panel_path) || die 'Не удалось прочитать 
 print_install_receipt "$panel" "$panel_path" "$sub" "$receipt_read" ||
   die 'Не удалось показать данные в терминале. Для восстановления входа: gowave cli.'
 exec {receipt_read}<&-
+
+phase_print 'Устанавливаю локальный редактор Xray.'
+if install_xray_editor; then
+  print_editor_hint
+else
+  printf '%s\n' 'GoWave работает. Редактор поставить не удалось; попробуйте отдельно --install-xray-editor.' >&2
+fi

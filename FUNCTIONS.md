@@ -30,6 +30,7 @@
 | Без аргументов / No arguments | Ставит панель, локальную ноду и подписки на чистый VPS после подтверждения. / Deploys the panel, local node and subscription page on a clean VPS after confirmation. |
 | `--replace-panels` | После проверки DNS и подтверждения сохраняет старую установку и разворачивает новую без импорта пользователей, ключей или подписок. / Archives a recognized deployment and starts a fresh install without migrating data. |
 | `--test-renewal` | Запускает пробное продление Certbot только для сертификата GoWave. Новый боевой сертификат не устанавливается. / Runs Certbot's dry run for the GoWave lineage only. |
+| `--install-xray-editor` | Ставит сверенную по SHA-256 сборку без запуска службы. / Installs a checksum-pinned local editor without starting a service. |
 | `--status [--json]` | Локальные проверки без вывода секретов. / Runs redacted local health checks. |
 | `--backup` | Сохраняет SQLite и доступные конфиги в приватный архив рядом с SHA-256. / Writes a private archive of SQLite and available configuration with a SHA-256 sidecar. |
 | `--verify-backup FILE` | Проверяет контрольную сумму, манифест и SQLite, не восстанавливая данные. / Verifies digest, manifest and SQLite without restoring data. |

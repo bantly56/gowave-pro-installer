@@ -133,3 +133,17 @@ with tempfile.TemporaryDirectory() as d:
             os.close(master)
             if child.poll() is None: child.kill();child.wait()
 print('PASS: real command selects each panel in a terminal and exits without proceeding on cancellation.')
+
+# The candidate editor must not overwrite an existing unknown executable.
+with tempfile.TemporaryDirectory() as d:
+    from shlex import quote
+    import re
+    target=Path(d)/'gowave-xray-editor'
+    target.write_text('leave me alone')
+    target.chmod(0o755)
+    assert 'install_xray_editor()' in script
+    body=script[script.index('install_xray_editor() {'):script.index('print_editor_hint() {')]
+    body=body.replace('parent=/usr/local/bin','parent='+quote(d)).replace("""$(stat -c '%u:%a' -- "$parent")""","0:755")
+    q=subprocess.run(['bash','-c',body+'\ninstall_xray_editor'],capture_output=True,timeout=4)
+    assert q.returncode!=0 and target.read_text()=='leave me alone', q
+print('PASS: an unknown installed editor is not overwritten.')
