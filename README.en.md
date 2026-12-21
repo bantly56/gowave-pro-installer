@@ -19,17 +19,25 @@
 
 ## Quick start
 
-1. Prepare a clean **Debian 12**, **Ubuntu 24.04**, or **Ubuntu 26.04** VPS with Bash, curl, Python 3 and systemd. Make TCP ports **80** and **443** reachable from the internet.
-2. Prepare two hostnames or choose automatic names at installation. For your own names, point A/AAAA to the VPS, disable CDN proxying and remove stale AAAA records.
+One command opens the menu: **1. GoWave**, **2. 3x-ui**, **0. Exit**. **GoWave** keeps the existing Nginx, DNS and subscription setup wizard.
+
+1. Prepare a clean **Debian 12**, **Ubuntu 24.04**, or **Ubuntu 26.04** VPS with Bash, curl, Python 3 and systemd. For GoWave, make TCP ports **80** and **443** reachable from the internet.
+2. A fresh GoWave install offers free automatic hostnames with DNS checks by default; you can also supply your own two hostnames. For your own names, point A/AAAA to the VPS, disable CDN proxying and remove stale AAAA records.
 3. In an interactive SSH terminal as `root`, paste **one command**:
 
 ```bash
 curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main/gowave-pro.sh' -o gowave-pro.sh && bash gowave-pro.sh
 ```
 
-The script downloads, checks the OS, required tools and local ports, and opens the interactive wizard only if those checks pass. If you are not `root`, replace `&& bash` with `&& sudo bash`. To check without installing, run `bash gowave-pro.sh --check` separately. Choose the hostnames, confirm installation, then select the resource and routing profiles. Enter your own hostnames without `https://`. After installation and health checks, the terminal shows the website, exact panel URL, subscription page, and the newly generated admin username and password together. Save the credentials in a password manager: they are not saved to the installer log. If you miss them, use `gowave cli` to list administrators or change the password without reinstalling.
+In GoWave mode, the wizard checks the OS, required tools and local ports before domain setup. If you are not `root`, replace `&& bash` with `&& sudo bash`. To check without installing, run `bash gowave-pro.sh --check` separately. Choose the hostnames, confirm installation, then select the resource and routing profiles. Enter your own hostnames without `https://`. After installation and health checks, the terminal shows the website, exact panel URL, subscription page, and the newly generated admin username and password together. Save the credentials in a password manager: they are not saved to the installer log. If you miss them, use `gowave cli` to list administrators or change the password without reinstalling.
 
 On Ubuntu 26.04, after you confirm installation, the script refreshes APT indexes and checks that Nginx, its stream module, Certbot, nftables, and jq can be installed. Certbot requires the `universe` component. The separate `--check` command neither updates package indexes nor installs packages.
+
+The **3x-ui preview** installs the official stable [3x-ui v3.12.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.12.0) on a dedicated clean VPS. The wizard offers a free hostname by default, a custom hostname, or SSH access only. For a public HTTPS panel it validates DNS and configures Nginx and Certbot. If that fails, SSH access remains available. The subscription service listens on localhost; no VPN inbounds are created. Diagnostics, backup commands and `--replace-panels` still apply only to GoWave.
+
+The 3x-ui option passed offline tests. Full VPS installation and certificate issuance have not yet been verified.
+
+**REALITY compatibility.** `Min Client Ver` is a client version, not a TLS version. New installs do not automatically lower this setting. New REALITY profiles use the built-in `chrome` client fingerprint by default. Use a client that supports the current core requirements; see the [3x-ui REALITY guide](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/docs/content/docs/en/config/reality.mdx).
 
 ## Check an IP over SSH
 

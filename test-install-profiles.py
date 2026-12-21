@@ -110,6 +110,7 @@ check_dns_plan() {
 """
     for scenario, answers, passed, tried in (
         ("primary", "2\n8.8.8.8\n", ".sslip.io", ["sslip.io"]),
+        ("primary", "\n8.8.8.8\n", ".sslip.io", ["sslip.io"]),
         ("fallback", "2\n8.8.8.8\n", ".xip.nz", ["sslip.io", "xip.nz"]),
         ("manual", "2\n8.8.8.8\n1\nPANEL.example.org.\nSUB.example.org.\n8.8.8.8\n", ".example.org", ["sslip.io", "xip.nz"]),
         ("none", "2\n8.8.8.8\n0\n", "", ["sslip.io", "xip.nz"]),

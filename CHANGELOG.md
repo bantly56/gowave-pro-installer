@@ -6,6 +6,13 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-21 · Выбор панели / Panel selection
+
+- Прежняя команда предлагает GoWave или 3x-ui. Ничего не устанавливается без подтверждения, существующие панели не заменяются через это меню. / The existing command offers GoWave or 3x-ui. Installation requires confirmation; the menu does not replace existing panels.
+- Для 3x-ui загружается готовый модуль с закреплённой контрольной суммой; исходники модуля не входят в публичный релиз. / The 3x-ui option downloads a checksum-pinned module. The public release contains no module source.
+- При установке обе панели предлагают бесплатные проверяемые имена или свои домены. В режиме 3x-ui SSH-туннель остаётся доступен, если не удалось выпустить сертификат. / Both panels offer validated free hostnames or custom hostnames during setup. In 3x-ui mode, the SSH tunnel remains available if certificate issuance fails.
+- Выбор и проверка модуля тестируются офлайн. / The selector and module verification are tested offline.
+
 ## 2026-12-21 · Готовый модуль проверки / Compiled preflight module
 
 - Перед установкой и переустановкой проверяются владелец и права системных путей GoWave, символические ссылки и свободное место. / Installation and replacement now check ownership, permissions, symlinks and free space.

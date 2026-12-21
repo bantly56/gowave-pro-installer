@@ -4,6 +4,11 @@
 
 Справочник относится к [gowave-pro.sh](gowave-pro.sh). Встроенные функции не являются публичным API: оператор запускает команды ниже, а не вызывает функции напрямую. / The functions are internal; use the commands below.
 
+## Выбор панели / Panel selection
+
+- `choose_panel`: показывает выбор GoWave, 3x-ui или выход. Запускается только без аргументов. / Prompts for GoWave, 3x-ui or exit, only when invoked without arguments.
+- `run_packaged_3xui`: скачивает готовый модуль для архитектуры VPS, сверяет закреплённый SHA‑256 и запускает только проверенный файл. / Fetches the module for the VPS architecture and runs it only after verifying the pinned SHA‑256.
+
 ## Команды / Commands
 
 | Команда | Что делает / What it does |

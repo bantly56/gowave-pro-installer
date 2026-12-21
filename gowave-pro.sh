@@ -572,15 +572,16 @@ find_free_domains() {
 }
 
 select_install_domains() {
-  local selection public_ip panel sub
+  local selection public_ip panel sub default_choice=2
+  [[ ${mode:-install} == replace ]] && default_choice=1
   GW_PRO_DOMAIN_PRESET=no
   while :; do
     printf '%s\n' 'Домены панели и подписок:' \
-      '  1. Свои два домена (по умолчанию).' \
+      '  1. Свои два домена.' \
       '  2. Бесплатные случайные поддомены с проверкой DNS (sslip.io, затем xip.nz).' \
       '  0. Отмена.'
-    read -r -p 'Выберите 1, 2 или 0 [1]: ' selection || die 'Не удалось прочитать вариант доменов.'
-    case "${selection:-1}" in
+    read -r -p "Выберите 1, 2 или 0 [$default_choice]: " selection || die 'Не удалось прочитать вариант доменов.'
+    case "${selection:-$default_choice}" in
       0) printf 'Отменено.\n'; exit 0 ;;
       1)
         read -r -p 'Домен панели и ноды: ' panel || die 'Домен не введён.'
@@ -990,15 +991,46 @@ check_resolute_packages() {
     die 'Не удалось разрешить пакеты GoWave. Проверьте источники Ubuntu 26.04 и наличие компонента universe. Службы GoWave не изменены.'
 }
 
+choose_panel() {
+  local choice
+  while :; do
+    printf '%s\n' 'Какую панель установить?' '  1. GoWave (по умолчанию)' '  2. 3x-ui' '  0. Выход' >&2
+    read -r -p 'Выберите [1]: ' choice || return 1
+    case "$choice" in
+      1|'') selected_panel=gowave; return 0 ;;
+      2) selected_panel=3xui; return 0 ;;
+      0) return 1 ;;
+      *) printf '%s\n' 'Введите 1, 2 или 0.' >&2 ;;
+    esac
+  done
+}
+
+run_packaged_3xui() {
+  local arch digest asset
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64; digest=256abc45ecaebf395f88f7e3a8929f6f935bf96be9119388288e0b9c95f599ea ;;
+    aarch64|arm64) arch=arm64; digest=c7ed457b797c96843be4112f7157fcd7c94bf8c84f19b79915b284a9035b7dbe ;;
+    *) die 'Режим 3x-ui поддерживает Linux amd64 и arm64.' ;;
+  esac
+  asset="$tmp/gowave-3xui"
+  curl -q --proto '=https' --proto-redir '=https' -fLsS \
+    --connect-timeout 15 --max-time 120 --max-filesize 20971520 --retry 2 -o "$asset" \
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.0.0/gowave-3xui-linux-$arch" ||
+    die 'Не удалось скачать модуль 3x-ui.'
+  printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
+    die 'Контрольная сумма модуля 3x-ui не совпала. Модуль не запущен.'
+  chmod 0700 -- "$asset" && "$asset" || die 'Установка 3x-ui не подтверждена.'
+}
+
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
-  sudo bash gowave-pro.sh         Проверка VPS и интерактивная установка на чистый VPS
+  sudo bash gowave-pro.sh         Выбор GoWave или 3x-ui и установка на чистый VPS
   bash gowave-pro.sh --check     Проверка VPS без установки
   bash gowave-pro.sh --check-dns PANEL SUB VPS_IP [VPS_IP_2]  Проверка A/AAAA
   bash gowave-pro.sh --check-ip VPS_IP [VPS_IP_2]  Сверка IP со списками Cheburcheck
   sudo bash gowave-pro.sh --check-replace  Предпросмотр замены, без изменений
-  sudo bash gowave-pro.sh --replace-panels Чистая установка вместо распознанных панелей
+  sudo bash gowave-pro.sh --replace-panels Только GoWave: чистая установка вместо распознанных панелей
   sudo bash gowave-pro.sh --test-renewal  Пробное продление только сертификата GoWave
   sudo bash gowave-pro.sh --status [--json]  Локальная диагностика
   sudo bash gowave-pro.sh --backup           Копия SQLite и конфигурации
@@ -1095,6 +1127,11 @@ rollback_enabled=no
 backup=''
 tmp=''
 unset GW_PRO_PANEL GW_PRO_SUB
+selected_panel=gowave
+if [[ $mode == install ]] && ! choose_panel; then
+  printf 'Отменено.\n'
+  exit 0
+fi
 if [[ $mode == install || $mode == replace ]]; then
   command -v flock >/dev/null && command -v timeout >/dev/null || die 'Нужны flock и timeout.'
   lock_installer
@@ -1318,6 +1355,15 @@ if [[ $mode == check ]]; then
 fi
 
 
+fi
+
+if [[ $selected_panel == 3xui ]]; then
+  tmp=$(umask 077; mktemp -d -- /tmp/gowave-3xui.XXXXXXXX)
+  trap on_exit EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  run_packaged_3xui
+  exit 0
 fi
 
 cat <<'PROMPT'
