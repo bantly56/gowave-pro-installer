@@ -4,6 +4,10 @@
 
 [Русский](README.md) · [Installer](gowave-pro.sh) · [GoWave](https://github.com/aaaSaZaN/gowave) · [Changelog](CHANGELOG.md) · [Function reference](FUNCTIONS.md)
 
+> [!TIP]
+> **Check your VPS IP against blocklists**
+> Open [Cheburcheck](https://cheburcheck.ru/check), enter your public VPS IP and click **Check**. No GoWave installation is required. [SSH command](#check-an-ip-over-ssh).
+
 | Transport | Public hostname | Port |
 | --- | --- | --- |
 | VLESS + REALITY | Panel and node hostname | 443/TCP |
@@ -26,17 +30,22 @@ Run the second command only after the download succeeds. To check the VPS withou
 
 If you connect as `root` and `sudo` is not installed, omit `sudo` from the second command.
 
-## Installation choices
+## Check an IP over SSH
 
-**Domains.** Enter your own two names or generate two random [sslip.io](https://sslip.io/) names from the public VPS IPv4 address. The latter requires no registration or manual DNS records. The script checks that both names resolve to that IPv4 address. The names contain the public IP and depend on third-party DNS and Let's Encrypt rate limits; use your own domain for long-term service.
-
-**IP blocklist lookup.** After domain selection, the wizard offers to look up the public VPS IP with [Cheburcheck](https://cheburcheck.ru/kb/api). The lookup is off by default. To run it independently, without installing or using `sudo` (requires `curl` and `python3`):
+Run these commands in order: the first downloads the current script, the second checks your IP. Replace `YOUR_VPS_IP` with your address. No installation or `sudo` is needed.
 
 ```bash
+curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main/gowave-pro.sh' -o gowave-pro.sh
 bash gowave-pro.sh --check-ip YOUR_VPS_IP
 ```
 
 Supply up to two space-separated IPv4 or IPv6 addresses. The service receives the queried IPs and sees the request source IP. No domain names, keys or panel data are sent. The result does not affect installation or routing. The command exits with 0 if all lookups returned a result, including blocklist hits, and 2 for unavailable results or invalid IP addresses. A clean lookup does not prove that the VPS is reachable from any particular ISP.
+
+The installer also offers the lookup after domain selection. It is off by default.
+
+## Installation choices
+
+**Domains.** Enter your own two names or generate two random [sslip.io](https://sslip.io/) names from the public VPS IPv4 address. The latter requires no registration or manual DNS records. The script checks that both names resolve to that IPv4 address. The names contain the public IP and depend on third-party DNS and Let's Encrypt rate limits; use your own domain for long-term service.
 
 **Panel resources.** The default lightweight profile uses 2 background workers instead of 12, polls the node every 30 seconds instead of 15, and caps the subscription user cache at 512 instead of 10,000. It reduces background work and bounds cache size; bulk jobs may take longer and statistics may lag. The standard profile leaves GoWave defaults unchanged. Subscriptions and all four transports remain enabled. Live CPU/RAM savings have not been measured.
 
