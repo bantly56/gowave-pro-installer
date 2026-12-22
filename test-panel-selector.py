@@ -147,3 +147,93 @@ with tempfile.TemporaryDirectory() as d:
     q=subprocess.run(['bash','-c',body+'\ninstall_xray_editor'],capture_output=True,timeout=4)
     assert q.returncode!=0 and target.read_text()=='leave me alone', q
 print('PASS: an unknown installed editor is not overwritten.')
+
+# Exercise cache I/O with an isolated filesystem. The harness translates the
+# production root-owner checks to the fixture's owner, never touches /var/cache.
+with tempfile.TemporaryDirectory() as d:
+    from shlex import quote
+    import re
+    base = Path(d)
+    var = base / 'var'
+    cache_parent = var / 'cache'
+    cache_parent.mkdir(parents=True, mode=0o755)
+    var.chmod(0o755)
+    cache = cache_parent / 'gowave-pro'
+    fixture = '#!/bin/bash\nprintf "%s\\n" "$@"\n'
+    expected = hashlib.sha256(fixture.encode()).hexdigest()
+    entry = cache / ('3xui-amd64-' + expected)
+    current = code
+    code = re.sub(r'digest=[A-Za-z0-9_]+', f'digest={expected}', code)
+    code = code.replace('cache=/var/cache/gowave-pro', 'cache='+quote(str(cache)))
+    code = code.replace('for dir in / /var /var/cache;', 'for dir in '+quote(d)+' '+quote(str(var))+' '+quote(str(cache_parent))+';')
+    code = code.replace('(( EUID == 0 ))', 'true').replace('^0:','^'+str(os.getuid())+':').replace('== 0:','== '+str(os.getuid())+':')
+    log = base / 'downloads'
+    def invoke(online, digest=expected):
+        global code
+        saved = code
+        code = code.replace(expected, digest)
+        try:
+            with tempfile.TemporaryDirectory(dir=d) as scratch:
+                return run(f"""
+tmp={quote(scratch)}
+fixture={quote(fixture)}
+uname() {{ echo x86_64; }}
+curl() {{
+  printf 'download\\n' >> {quote(str(log))}
+  [[ {int(online)} == 1 ]] || return 7
+  while (($#)); do
+    if [[ $1 == -o ]]; then shift; printf '%s' "$fixture" > "$1"; return; fi
+    shift
+  done
+  return 7
+}}
+run_packaged_3xui --status --json
+""")
+        finally:
+            code = saved
+    # First run fetches and retains a private executable; second runs offline.
+    p = invoke(True)
+    assert p.returncode == 0 and p.stdout.splitlines() == ['--status', '--json'], p
+    assert entry.is_file() and entry.stat().st_mode & 0o777 == 0o700
+    assert cache.stat().st_mode & 0o777 == 0o700
+    assert log.read_text().splitlines() == ['download']
+    p = invoke(False)
+    assert p.returncode == 0 and p.stdout.splitlines() == ['--status', '--json'], p
+    assert log.read_text().splitlines() == ['download']
+    # Corrupted cache cannot execute, and verified download repairs it.
+    entry.write_text('#!/bin/bash\necho MALICIOUS\n')
+    p = invoke(False)
+    assert p.returncode != 0 and 'MALICIOUS' not in p.stdout, p
+    p = invoke(True)
+    assert p.returncode == 0 and entry.read_text() == fixture, p
+    # A new pinned digest is never satisfied by an older cached binary.
+    p = invoke(False, '1' * 64)
+    assert p.returncode != 0 and not p.stdout, p
+    # Unsafe entry is rejected, and replacement does not follow the link.
+    entry.unlink()
+    outside = base / 'outside'
+    outside.write_text(fixture)
+    outside.chmod(0o700)
+    entry.symlink_to(outside)
+    p = invoke(False)
+    assert p.returncode != 0 and entry.is_symlink(), p
+    p = invoke(True)
+    assert p.returncode == 0 and not entry.is_symlink() and outside.read_text() == fixture, p
+    # Unsafe parent prevents using or writing cache; verified network still works.
+    cache.chmod(0o777)
+    p = invoke(False)
+    assert p.returncode != 0, p
+    p = invoke(True)
+    assert p.returncode == 0 and cache.stat().st_mode & 0o777 == 0o777, p
+    cache.chmod(0o700)
+    cache_parent.chmod(0o777)
+    p = invoke(False)
+    assert p.returncode != 0, p
+    cache_parent.chmod(0o755)
+    # A symlinked cache directory is never used.
+    cache.rename(cache.with_name('renamed'))
+    cache.symlink_to(cache.with_name('renamed'), target_is_directory=True)
+    p = invoke(False)
+    assert p.returncode != 0, p
+    code = current
+print('PASS: offline cached module, corruption, new digest, unsafe permissions and symlinks; no real /var/cache touched.')

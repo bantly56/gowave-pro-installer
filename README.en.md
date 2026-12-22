@@ -174,7 +174,7 @@ Developer smoke tests: `python3 test-operator.py` and `python3 test-install-prof
 
 GitHub Actions checks installer syntax, routing, diagnostics, backups and IP lookup on pushes and pull requests to `main`. These tests do not install GoWave or contact a VPS or Cheburcheck.
 
-3x-ui diagnostics: `sudo bash gowave-pro.sh --status-3xui` (add `--json` for JSON). Downloads a checksum-pinned module and checks local services, sockets and Nginx configuration without restarting services. Does not check DNS, external connectivity, certificate expiry or VPN traffic. Does not print credentials, subscription URLs or the panel address.
+3x-ui diagnostics: `sudo bash gowave-pro.sh --status-3xui` (add `--json` for JSON). Checks local services, sockets and Nginx configuration without restarting services. After the first successful download the module is cached in the root-only `/var/cache/gowave-pro/` directory. Diagnostics, repair preview and backup operations can run without GitHub using the exact pinned version. Every invocation verifies SHA-256 again; corrupted or obsolete copies are never executed. If the cache is unavailable or unsafe, the module is downloaded again. Does not check DNS, external connectivity, certificate expiry or VPN traffic. Does not print credentials, subscription URLs or the panel address.
 
 3x-ui repair preview: `sudo bash gowave-pro.sh --repair-plan-3xui` (add `--json` for JSON). Lists checks and next steps for the panel, Nginx, and the managed certificate without applying changes or restarting services. Without managed HTTPS files, SSH mode and incomplete setup cannot be distinguished automatically.
 

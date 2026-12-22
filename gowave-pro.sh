@@ -1026,20 +1026,62 @@ choose_panel() {
   done
 }
 
+# Cache only the exact pinned executable. A cache entry is never executed in place.
+module_cache_dir() {
+  local dir cache=/var/cache/gowave-pro
+  (( EUID == 0 )) || return 1
+  for dir in / /var /var/cache; do
+    [[ -d $dir && ! -L $dir && $(stat -c '%u:%a' -- "$dir") =~ ^0:(755|750|700)$ ]] || return 1
+  done
+  if [[ ! -e $cache && ! -L $cache ]]; then
+    (umask 077; mkdir -- "$cache") 2>/dev/null || :
+  fi
+  [[ -d $cache && ! -L $cache && $(stat -c '%u:%a' -- "$cache") == 0:700 ]] || return 1
+  printf '%s\n' "$cache"
+}
+
+module_cache_read() {
+  local entry=$1 target=$2 digest=$3 size
+  [[ -f $entry && ! -L $entry && $(stat -c '%u:%a:%h' -- "$entry") == 0:700:1 ]] || return 1
+  size=$(stat -c '%s' -- "$entry") || return 1
+  [[ $size =~ ^[0-9]+$ ]] && (( size > 0 && size <= 20971520 )) || return 1
+  cp -- "$entry" "$target" || return 1
+  printf '%s  %s\n' "$digest" "$target" | sha256sum --check --status
+}
+
+module_cache_write() {
+  local cache=$1 entry=$2 asset=$3 stage
+  stage=$(umask 077; mktemp -- "$cache/.3xui.XXXXXXXX") || return 1
+  # Never follow a pre-existing entry or chmod it. Publish by atomic rename.
+  if ! install -m 0700 -- "$asset" "$stage" || ! mv -fT -- "$stage" "$entry"; then
+    rm -f -- "$stage"
+    return 1
+  fi
+}
+
 run_packaged_3xui() {
-  local arch digest asset
+  local arch digest asset cache entry
   case "$(uname -m)" in
     x86_64|amd64) arch=amd64; digest=b34f3daf3f2867f3a36fd3612071710636fdcea16156accba685110617d53cb5 ;;
     aarch64|arm64) arch=arm64; digest=1ce3cb6b9521730dfa7419536aea914269bf85d2ba10029f09eb6d284812f16e ;;
     *) die 'Режим 3x-ui поддерживает Linux amd64 и arm64.' ;;
   esac
   asset="$tmp/gowave-3xui"
-  curl -q --proto '=https' --proto-redir '=https' -fLsS \
-    --connect-timeout 15 --max-time 120 --max-filesize 20971520 --retry 2 -o "$asset" \
-    "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.1.5/gowave-3xui-linux-$arch" ||
-    die 'Не удалось скачать модуль 3x-ui.'
-  printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
-    die 'Контрольная сумма модуля 3x-ui не совпала. Модуль не запущен.'
+  cache=$(module_cache_dir) || cache=''
+  entry="$cache/3xui-$arch-$digest"
+  if [[ -n $cache ]] && module_cache_read "$entry" "$asset" "$digest"; then
+    :
+  else
+    curl -q --proto '=https' --proto-redir '=https' -fLsS \
+      --connect-timeout 15 --max-time 120 --max-filesize 20971520 --retry 2 -o "$asset" \
+      "https://github.com/bantly56/gowave-pro-installer/releases/download/3xui-module-v1.1.5/gowave-3xui-linux-$arch" ||
+      die 'Не удалось скачать модуль 3x-ui; проверенной локальной копии нет.'
+    printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
+      die 'Контрольная сумма модуля 3x-ui не совпала. Модуль не запущен.'
+    if [[ -n $cache ]]; then
+      module_cache_write "$cache" "$entry" "$asset" || printf '%s\n' 'Не удалось сохранить локальную копию модуля 3x-ui.' >&2
+    fi
+  fi
   chmod 0700 -- "$asset" || die 'Не удалось подготовить модуль 3x-ui.'
   if [[ ${1:-} == --status || ${1:-} == --repair-plan || ${1:-} == --backup || ${1:-} == --verify-backup || ${1:-} == --prepare-restore ]]; then
     "$asset" "$@"

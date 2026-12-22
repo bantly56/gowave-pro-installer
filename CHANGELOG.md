@@ -6,6 +6,13 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-22 · Автономное обслуживание 3x-ui / Offline 3x-ui maintenance
+
+- Проверенный модуль сохраняется в приватном кэше VPS; после первого успешного скачивания диагностика, предпросмотр ремонта, копирование и проверка резервных копий больше не зависят от доступности GitHub, пока используется та же закреплённая версия.
+- SHA-256 проверяется при каждом запуске. Небезопасный кэш игнорируется, повреждённый бинарник не запускается; скачанная проверенная сборка сохраняется атомарно. Версия 3x-ui и настройки панелей не менялись.
+- Cache maintenance uses the exact pinned module by architecture and digest. No bypass of integrity verification, no panel restarts.
+- Tests: isolated offline run, corrupted binary, changed digest, unsafe permissions and symlinks; all public offline suites. No live VPS change.
+
 ## 2026-12-22 · Ресурсы и TLS / Resources and TLS
 
 - `--resources [--json]` показывает логические CPU, load average, доступную RAM, swap, место и свободные inode для /, /var и /opt. Работает без панели, без сети и без sudo. Предупреждения информационные; ничего не оптимизирует автоматически.

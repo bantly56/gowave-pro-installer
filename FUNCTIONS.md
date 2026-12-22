@@ -13,7 +13,8 @@
 ## Выбор панели / Panel selection
 
 - `choose_panel`: показывает выбор GoWave, 3x-ui или выход. Запускается только без аргументов. / Prompts for GoWave, 3x-ui or exit, only when invoked without arguments.
-- `run_packaged_3xui`: скачивает готовый модуль для архитектуры VPS, сверяет закреплённый SHA‑256 и запускает только проверенный файл. / Fetches the module for the VPS architecture and runs it only after verifying the pinned SHA‑256.
+- `run_packaged_3xui`: использует локальную копию точной версии или скачивает готовый модуль для архитектуры VPS; проверяет закреплённый SHA-256 в приватном временном каталоге перед запуском. / Uses the exact cached or downloaded architecture-specific module and executes only a verified temporary copy.
+- `module_cache_dir`, `module_cache_read`, `module_cache_write`: проверяют владельца и права кэша, исключают симлинки при чтении, сверяют размер и SHA-256, сохраняют проверенную сборку атомарно. / Validate root ownership and permissions, reject symlinks on read, verify size and digest, and cache atomically.
 
 ## Команды / Commands
 
