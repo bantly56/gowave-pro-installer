@@ -313,6 +313,24 @@ status_https() {
   fi
 }
 
+status_certificate() {
+  timeout 10 python3 - "$1" <<'GOWAVE_CERTIFICATE'
+import socket
+import ssl
+import sys
+import time
+
+# Only connect to the local Nginx endpoint, using the configured name for SNI.
+try:
+    with socket.create_connection(("127.0.0.1", 443), timeout=5) as conn:
+        with ssl.create_default_context().wrap_socket(conn, server_hostname=sys.argv[1]) as tls:
+            expires = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"])
+    sys.exit(0 if expires > time.time() + 14 * 86400 else 1)
+except (OSError, ValueError, KeyError):
+    sys.exit(1)
+GOWAVE_CERTIFICATE
+}
+
 status_renew_timer() {
   systemctl is-active --quiet certbot.timer ||
     systemctl is-active --quiet certbot-renew.timer
@@ -343,6 +361,8 @@ status_report() {
   status_record subscription-https status_https "$sub" subscription
   status_record certificate-14-days openssl x509 -noout -checkend 1209600 \
     -in "/etc/letsencrypt/live/$panel/fullchain.pem"
+  status_record panel-served-certificate-14-days status_certificate "$panel"
+  status_record subscription-served-certificate-14-days status_certificate "$sub"
   if [[ $format == json ]]; then
     printf '%s' "$status_rows" | python3 -c 'import json,sys; print(json.dumps({"schema":1,"scope":"local","checks":dict(line.rstrip("\n").split("\t",1) for line in sys.stdin)},ensure_ascii=False,indent=2))'
   else
@@ -1071,11 +1091,65 @@ print_editor_hint() {
     'В браузере: http://127.0.0.1:17892/'
 }
 
+resource_report() {
+  command -v python3 >/dev/null || die 'Не найдена команда python3.'
+  timeout 10 python3 - "$1" <<'GOWAVE_RESOURCES'
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+try:
+    mem = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        key, _, value = line.partition(":")
+        if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+            mem[key] = int(value.split()[0]) // 1024
+    cpu = os.cpu_count()
+    if not cpu or not {"MemTotal", "MemAvailable", "SwapTotal", "SwapFree"} <= mem.keys():
+        raise ValueError
+    load = os.getloadavg()
+    disks = {}
+    for label, path in (("root", "/"), ("var", "/var"), ("opt", "/opt")):
+        d = shutil.disk_usage(path)
+        v = os.statvfs(path)
+        disks[label] = {"total_mib": d.total // 1024**2, "available_mib": d.free // 1024**2,
+                        "free_inodes": v.f_favail}
+    warnings = []
+    if load[0] >= cpu:
+        warnings.append("load-at-or-above-logical-cpus")
+    if mem["MemAvailable"] < 128:
+        warnings.append("available-memory-below-128-mib")
+    for label, disk in disks.items():
+        if disk["available_mib"] < 512:
+            warnings.append(label + "-disk-below-512-mib")
+        if disk["free_inodes"] < 1000:
+            warnings.append(label + "-free-inodes-below-1000")
+    result = {"schema": 1, "scope": "local-host-snapshot", "logical_cpus": cpu,
+              "load_average": list(load), "memory_mib": mem, "filesystems": disks,
+              "warnings": warnings}
+except (OSError, ValueError, KeyError):
+    print("Ресурсы: локальные показатели недоступны.", file=sys.stderr)
+    sys.exit(1)
+if sys.argv[1] == "json":
+    print(json.dumps(result, indent=2))
+else:
+    print("Ресурсы VPS (локальный снимок, не тест производительности VPN)")
+    print(f"Логических CPU: {cpu}; Load average 1/5/15 мин: " + " / ".join(f"{n:.2f}" for n in load))
+    print(f"RAM доступно: {mem['MemAvailable']} из {mem['MemTotal']} МиБ; swap свободно: {mem['SwapFree']} из {mem['SwapTotal']} МиБ")
+    for label, disk in disks.items():
+        print(f"{label}: доступно {disk['available_mib']} из {disk['total_mib']} МиБ, свободных inode: {disk['free_inodes']}")
+    print("Предупреждения: " + (", ".join(warnings) if warnings else "нет по осторожным порогам"))
+GOWAVE_RESOURCES
+}
+
 usage() {
   cat <<'HELP'
 GoWave Pro: панель, локальная нода и подписки за Nginx
   sudo bash gowave-pro.sh         Выбор GoWave или 3x-ui и установка на чистый VPS
   bash gowave-pro.sh --check     Проверка VPS без установки
+  bash gowave-pro.sh --resources [--json]  Локальный снимок CPU/RAM/swap/диска
   bash gowave-pro.sh --check-dns PANEL SUB VPS_IP [VPS_IP_2]  Проверка A/AAAA
   bash gowave-pro.sh --check-ip VPS_IP [VPS_IP_2]  Сверка IP со списками Cheburcheck
   sudo bash gowave-pro.sh --check-replace  Предпросмотр замены, без изменений
@@ -1111,6 +1185,11 @@ case "${1:-}" in
     timeout 5 python3 - check "$2" < <(emit_happ_helper) || die 'Профиль Happ не прошёл проверку.'
     exit 0 ;;
   --list-happ-profiles) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; happ_catalog_list; exit 0 ;;
+  --resources)
+    [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die 'Используйте --resources [--json].'
+    command -v timeout >/dev/null || die 'Не найдена команда timeout.'
+    if [[ $# -eq 2 ]]; then resource_report json; else resource_report text; fi
+    exit 0 ;;
   --check) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; mode=check ;;
   --check-ip)
     [[ $# -ge 2 && $# -le 3 ]] || die 'Укажите VPS_IP [VPS_IP_2].'

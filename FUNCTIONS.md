@@ -88,6 +88,7 @@
 | `print_install_receipt()` | После проверок выводит адреса и новые данные доступа только в текущий терминал. / Displays addresses and fresh access credentials only in the controlling terminal after checks. |
 | `status_record()` | Записывает название и результат проверки, скрывает её сырой вывод. / Records check ID and outcome while suppressing raw output. |
 | `status_listener()` | Проверяет TCP-прослушивание, для внутренних портов требует IPv4 loopback. / Checks TCP listeners and requires IPv4 loopback for internal ports. |
+| `status_certificate()` | Проверяет фактический локальный TLS по SNI и срок более 14 дней. / Verifies the served certificate with hostname, trust and 14-day validity. |
 | `status_https()` | Требует HTTP 200 от локального HTTPS API панели или HTTP 204 от CORS страницы подписок; переадресация не принимается. / Requires HTTP 200 from panel health or HTTP 204 from subscription CORS; rejects redirects. |
 | `status_node_firewall()` | Проверяет активное правило nftables для порта 2222, не выводя конфигурацию. / Checks the active nftables guard for port 2222 without exposing the configuration. |
 | `runtime_app_port()` | Читает и проверяет порт панели без исполнения файла окружения. / Reads and validates the panel port without sourcing the environment file. |
@@ -95,6 +96,7 @@
 | `run_packaged_preflight()` | Проверяет SHA-256 готового Linux-модуля и запускает его до изменений служб. / Verifies the pinned Linux module digest and runs it before changing services. |
 | `prepare_verified_bootstraps()` | Готовит проверенный установщик ноды и, если нужен, Docker до остановки сервисов. / Prepares verified node and optional Docker bootstraps before stopping services. |
 | `status_renew_timer()` | Считает проверку успешной, если активен один из таймеров Certbot. / Accepts either active systemd renewal timer. |
+| `resource_report()` | Снимает локальные показатели ресурсов без панели, сети или записи конфигурации. / Reads local resources without a panel, network, or configuration writes. |
 | `status_report()` | Собирает локальные проверки в текст или JSON; ненулевой выход при сбое. / Emits a text or JSON report and exits nonzero on failures. |
 | `backup_tool()` | Запускает создание или проверку архива с ограничением времени. / Dispatches timed backup creation or validation. |
 | `plain_file()` | Проверяет обычный файл и отказывает символическим ссылкам. / Checks for a regular file without symlink indirection. |

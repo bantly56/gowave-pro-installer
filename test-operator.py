@@ -110,6 +110,7 @@ curl(){
   return "${CURL_RC:-0}"
 }
 openssl(){ return 0; }
+status_certificate(){ [[ "${FAIL_CERT:-none}" != "$1" ]]; }
 status_report json
 """, encoding="utf-8")
     status_pass = execute(["bash", str(status)])
@@ -128,6 +129,13 @@ status_report json
     ):
         result = execute(["bash", str(status)], ok=False, env=dict(os.environ, **{env_key:code}))
         assert json.loads(result)["checks"][check] == "failed"
+        assert "fixture.example" not in result
+
+    for host,check in (("panel.fixture.example","panel-served-certificate-14-days"),
+                       ("sub.fixture.example","subscription-served-certificate-14-days")):
+        result=execute(["bash",str(status)],ok=False,env=dict(os.environ,FAIL_CERT=host))
+        checks=json.loads(result)["checks"]
+        assert checks[check]=="failed" and checks["certificate-14-days"]=="ok"
         assert "fixture.example" not in result
 
     no_fw = execute(["bash", str(status)], ok=False, env=dict(os.environ, FAIL_NFT="yes"))
@@ -160,3 +168,68 @@ for env, success in (({}, True), ({"PANEL_HTTP":"302"},False),
     assert ("RECEIPT-REACHED" in result) == success
 print("PASS: final install checks reject stopped GoWave, redirects, HTTP and TLS failures.")
 print("PASS: live-WAL SQLite fixture, backup permissions, isolated restore staging, checksum mismatch, unsafe archive and redacted status.")
+
+# Exercise the common report via the real CLI (no installation, root or network).
+resources=json.loads(execute(["bash",str(root/"gowave-pro.sh"),"--resources","--json"]))
+assert resources["scope"]=="local-host-snapshot" and resources["logical_cpus"]>0
+assert len(resources["load_average"])==3
+assert resources["memory_mib"]["MemTotal"]>=resources["memory_mib"]["MemAvailable"]>=0
+assert set(resources["filesystems"])=={"root","var","opt"}
+execute(["bash",str(root/"gowave-pro.sh"),"--resources","extra"],ok=False)
+print("PASS: resource CLI returns local numeric data; served certificate failures are separate.")
+
+# Real TLS handshakes on an isolated loopback port using temporary test trust.
+import socket
+import ssl
+import threading
+checker = script.split("<<'GOWAVE_CERTIFICATE'\n",1)[1].split("\nGOWAVE_CERTIFICATE",1)[0]
+with tempfile.TemporaryDirectory(prefix="gowave-cert-fixture-") as directory:
+    fixture=Path(directory)
+    for days,hostname,expected in [(30,"panel.fixture.example",True),
+                                    (7,"panel.fixture.example",False),
+                                    (30,"other.fixture.example",False)]:
+        key=fixture/"key.pem"
+        cert=fixture/"cert.pem"
+        subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes",
+                        "-subj","/CN=panel.fixture.example","-addext","subjectAltName=DNS:panel.fixture.example",
+                        "-days",str(days),"-keyout",str(key),"-out",str(cert)],
+                        check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+        tls_context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls_context.load_cert_chain(cert,key)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1",0))
+            listener.listen(1)
+            listener.settimeout(8)
+            port=listener.getsockname()[1]
+            def serve():
+                try:
+                    sock,_=listener.accept()
+                    with sock:
+                        with tls_context.wrap_socket(sock,server_side=True): pass
+                except (OSError, ssl.SSLError):
+                    pass
+            thread=threading.Thread(target=serve,daemon=True)
+            thread.start()
+            local=checker.replace('("127.0.0.1", 443)',f'("127.0.0.1", {port})')
+            outcome=subprocess.run([sys.executable,"-c",local,hostname],env=dict(os.environ,SSL_CERT_FILE=str(cert)),capture_output=True,timeout=8)
+            thread.join(timeout=9)
+            assert not thread.is_alive()
+            assert (outcome.returncode==0)==expected, outcome
+print("PASS: real loopback TLS accepted trusted valid cert; rejected soon-expiring and wrong-host cert.")
+
+# Simulated 1-vCPU host with low RAM/disk: warning, not installation failure.
+resource_body=script.split("<<'GOWAVE_RESOURCES'\n",1)[1].split("\nGOWAVE_RESOURCES",1)[0]
+fixture_env="""
+import os, shutil
+from pathlib import Path
+from types import SimpleNamespace
+Path.read_text=lambda self: "MemTotal: 1048576 kB\\nMemAvailable: 65536 kB\\nSwapTotal: 0 kB\\nSwapFree: 0 kB\\n"
+os.cpu_count=lambda: 1
+os.getloadavg=lambda: (2.1,1.3,1.0)
+shutil.disk_usage=lambda p: SimpleNamespace(total=10*1024**3,free=100*1024**2)
+os.statvfs=lambda p: SimpleNamespace(f_favail=20)
+"""
+sim=json.loads(execute([sys.executable,"-c",fixture_env+resource_body,"json"]))
+assert "available-memory-below-128-mib" in sim["warnings"] and "load-at-or-above-logical-cpus" in sim["warnings"]
+assert all(k+"-disk-below-512-mib" in sim["warnings"] and k+"-free-inodes-below-1000" in sim["warnings"] for k in ("root","var","opt"))
+print("PASS: resource warnings on simulated small VPS without modifying or failing it.")

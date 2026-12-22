@@ -6,6 +6,13 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-22 · Ресурсы и TLS / Resources and TLS
+
+- `--resources [--json]` показывает логические CPU, load average, доступную RAM, swap, место и свободные inode для /, /var и /opt. Работает без панели, без сети и без sudo. Предупреждения информационные; ничего не оптимизирует автоматически.
+- GoWave `--status` дополнительно проверяет фактически отдаваемые Nginx сертификаты обоих имён: доверие, совпадение имени и срок действия больше 14 дней. Данные не отправляются за пределы VPS.
+- Added a read-only host resource snapshot for both panels, and verified served TLS certificate validity independently for the GoWave panel and subscription hostname.
+- Tests: real loopback TLS with valid, short-lived and wrong-host test certificates; simulated low-memory and low-disk VPS; all public offline suites. No changes were made to a working VPS.
+
 ## 2026-12-22 · Надёжность чистой установки / Clean-install reliability
 
 - Проверка чистого VPS останавливает установку при остатках бинарников 3x-ui и файлов systemd GoWave/3x-ui, даже если порты свободны. Ничего не удаляет.

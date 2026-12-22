@@ -150,6 +150,12 @@ ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:17892:127.0.0.1:17892 root@VPS_I
 
 Open `http://127.0.0.1:17892/`. The page imports, assembles, and exports draft JSON without uploading it or applying changes. Browser checks are structural; run the Xray core's configuration test before applying. Press Ctrl+C to stop the editor. The `--html` mode also works offline.
 
+## VPS resources (both panels)
+
+`bash gowave-pro.sh --resources` (or `--resources --json`) shows logical CPUs, 1/5/15-minute load averages, available RAM/swap, free space and inodes without root, a running panel or network access. Load average is not CPU utilization; thresholds only warn. It changes no services/files and does not benchmark VPN traffic.
+
+GoWave `--status` checks the certificates actually served on local Nginx for both hostnames, including trust, identity and more than 14 days of validity.
+
 ## Diagnostics and backups
 
 ```bash
