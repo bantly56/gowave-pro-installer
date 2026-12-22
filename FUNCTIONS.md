@@ -88,7 +88,7 @@
 | `print_install_receipt()` | После проверок выводит адреса и новые данные доступа только в текущий терминал. / Displays addresses and fresh access credentials only in the controlling terminal after checks. |
 | `status_record()` | Записывает название и результат проверки, скрывает её сырой вывод. / Records check ID and outcome while suppressing raw output. |
 | `status_listener()` | Проверяет TCP-прослушивание, для внутренних портов требует IPv4 loopback. / Checks TCP listeners and requires IPv4 loopback for internal ports. |
-| `status_https()` | Проверяет локальный HTTPS API панели или CORS-ответ страницы подписок. / Probes local HTTPS panel health or the subscription page's CORS response. |
+| `status_https()` | Требует HTTP 200 от локального HTTPS API панели или HTTP 204 от CORS страницы подписок; переадресация не принимается. / Requires HTTP 200 from panel health or HTTP 204 from subscription CORS; rejects redirects. |
 | `status_node_firewall()` | Проверяет активное правило nftables для порта 2222, не выводя конфигурацию. / Checks the active nftables guard for port 2222 without exposing the configuration. |
 | `runtime_app_port()` | Читает и проверяет порт панели без исполнения файла окружения. / Reads and validates the panel port without sourcing the environment file. |
 | `fetch_verified_bootstrap()` | Скачивает только по HTTPS, сверяет закреплённый хеш и проверяет синтаксис. / Downloads over HTTPS and verifies both the pinned digest and shell syntax. |

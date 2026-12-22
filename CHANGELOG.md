@@ -6,6 +6,13 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-22 · Надёжность чистой установки / Clean-install reliability
+
+- Проверка чистого VPS останавливает установку при остатках бинарников 3x-ui и файлов systemd GoWave/3x-ui, даже если порты свободны. Ничего не удаляет.
+- GoWave: финальная проверка требует активную службу панели, HTTP 200 от локального health API и HTTP 204 от CORS страницы подписок. Переадресация, сбой HTTPS или ошибочный HTTP-код больше не считаются успехом.
+- Clean-install guard rejects leftover managed binaries and service files. GoWave's final health verification and `--status` now require HTTP 200 from the local panel health endpoint and HTTP 204 from the subscription preflight, without following redirects.
+- Offline fixtures cover stale service files and symlinks, stopped services, redirects, HTTP and TLS failures; all four public test suites passed. No new live VPS installation was performed.
+
 ## Xray Config Studio 1.0.0
 
 - Редактор черновиков ставится вместе с GoWave; отдельно доступна `--install-xray-editor`. Импорт, сборка и экспорт не применяют рабочую конфигурацию.

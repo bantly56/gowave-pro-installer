@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as name:
     isolated = script.replace("/etc/os-release", str(os_release))
     begin = isolated.index("for path in /opt/gowave", isolated.index("check_ports() {"))
     end = isolated.index("busy=$(ss", begin)
-    guard = isolated[begin:end].replace("/opt/", str(t / "opt") + "/").replace("/etc/", str(t / "etc") + "/")
+    guard = isolated[begin:end].replace("/opt/", str(t / "opt") + "/").replace("/etc/", str(t / "etc") + "/").replace("/usr/local/", str(t / "usr/local") + "/")
     isolated = isolated[:begin] + guard + isolated[end:]
     isolated_script = t / "isolated-gowave.sh"
     isolated_script.write_text(isolated, encoding="utf-8")
@@ -67,6 +67,19 @@ with tempfile.TemporaryDirectory() as name:
         assert (p_check.returncode == 0) == ok, p_check
         assert ("Проверка пройдена" in p_check.stdout) == ok, p_check
         assert not (t / "apt.log").exists(), "--check must not call apt-get"
+
+    # Leftovers must block a clean install even when no port is listening.
+    os_release.write_text('ID=ubuntu\nVERSION_ID=26.04\n')
+    for leftover in ('usr/local/x-ui', 'etc/systemd/system/x-ui.service',
+                     'etc/systemd/system/gowave.service', 'etc/systemd/system/gowave-node.service'):
+        target = t / leftover
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(t / 'missing')
+        blocked = subprocess.run(["bash", str(isolated_script), "--check"], env=fake_env, text=True, capture_output=True, timeout=5)
+        assert blocked.returncode != 0 and leftover in blocked.stderr, blocked
+        assert target.is_symlink() and "Проверка пройдена" not in blocked.stdout
+        target.unlink()
+    assert not (t / "apt.log").exists()
 
     resolver = script[script.index("check_resolute_packages() {"):script.index("usage() {")]
     prereq = 'die() { printf "%s\\n" "$*" >&2; exit 1; }; phase_print() { :; };\n'

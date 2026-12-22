@@ -45,6 +45,8 @@ If public setup fails or SSH-only mode is selected, the panel remains available 
 
 **REALITY compatibility.** The new profiles use the built-in `chrome` fingerprint and do not lower `Min Client Ver`. See the [3x-ui REALITY guide](https://github.com/MHSanaei/3x-ui/blob/v3.12.0/docs/content/docs/en/config/reality.mdx).
 
+A clean install stops without removing leftover panel binaries or systemd service files. GoWave displays final credentials only after successful local HTTP health checks.
+
 ## Check an IP over SSH
 
 Run these commands in order: the first downloads the current script, the second checks your IP. Replace `YOUR_VPS_IP` with your address. No installation or `sudo` is needed.
@@ -158,7 +160,7 @@ sudo bash gowave-pro.sh --verify-backup /var/backups/gowave-pro/ARCHIVE_NAME.tar
 sudo bash gowave-pro.sh --prepare-restore /var/backups/gowave-pro/ARCHIVE_NAME.tar.gz
 ```
 
-- **Diagnostics** checks services, Nginx configuration, TCP listeners, local HTTPS for the panel and subscriptions, the Certbot timer and 14 days of certificate validity. Exit status 1 means a check failed. The report does not print domain names, IPs, credentials or subscription URLs. It does not test client traffic over the internet.
+- **Diagnostics** requires HTTP 200 from the local panel health API and HTTP 204 from subscription CORS (no redirects), checks services, Nginx configuration, TCP listeners, local HTTPS for the panel and subscriptions, the Certbot timer and 14 days of certificate validity. Exit status 1 means a check failed. The report does not print domain names, IPs, credentials or subscription URLs. It does not test client traffic over the internet.
 - **Backup** takes a consistent SQLite snapshot without stopping the panel and includes available deployment configuration. The archive and its sibling `.sha256` are under `/var/backups/gowave-pro` and are root-only. The backup **may contain secrets**; keep it private and do not attach it to bug reports.
 - **Verification** checks the digest, archive contents and SQLite database. It neither installs nor restores anything. Use `--prepare-restore` to unpack verified copies into a private `restore-*` directory without overwriting live files. This is not a full VPS image: TLS private keys, Docker volumes and remote nodes are excluded.
 

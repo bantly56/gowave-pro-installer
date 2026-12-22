@@ -104,7 +104,11 @@ ss(){
    printf 'LISTEN 0 4096 127.0.0.1:%s 0.0.0.0:*\n' "$p"
  fi
 }
-curl(){ if [[ $* == *OPTIONS* ]]; then printf 204; fi; }
+curl(){
+  if [[ $* == *OPTIONS* ]]; then printf '%s' "${SUB_HTTP:-204}"
+  else printf '%s' "${PANEL_HTTP:-200}"; fi
+  return "${CURL_RC:-0}"
+}
 openssl(){ return 0; }
 status_report json
 """, encoding="utf-8")
@@ -114,9 +118,45 @@ status_report json
     status_fail = execute(["bash", str(status)], ok=False, env=dict(os.environ, FAIL_PORT="18502"))
     assert json.loads(status_fail)["checks"]["loopback-tcp18502"] == "failed"
 
+    for env_key, code, check in (
+        ("PANEL_HTTP", "302", "panel-https"),
+        ("PANEL_HTTP", "403", "panel-https"),
+        ("PANEL_HTTP", "503", "panel-https"),
+        ("SUB_HTTP", "200", "subscription-https"),
+        ("SUB_HTTP", "302", "subscription-https"),
+        ("CURL_RC", "60", "panel-https"),
+    ):
+        result = execute(["bash", str(status)], ok=False, env=dict(os.environ, **{env_key:code}))
+        assert json.loads(result)["checks"][check] == "failed"
+        assert "fixture.example" not in result
+
     no_fw = execute(["bash", str(status)], ok=False, env=dict(os.environ, FAIL_NFT="yes"))
     assert json.loads(no_fw)["checks"]["node-management-firewall"] == "failed"
     no_bind = execute(["bash", str(status)], ok=False, env=dict(os.environ, FAIL_PORT="3000"))
     assert json.loads(no_bind)["checks"]["panel-loopback"] == "failed"
 
+# Exercise the exact end-of-install verification block with inert functions.
+# The receipt must not be reached if GoWave or its HTTPS endpoint is unhealthy.
+finish = script[script.index("phase_print 'Проверяю Nginx, локальную"):script.index("panel=$(runtime_domain PANEL_DOMAIN) || die", script.index("phase_print 'Проверяю Nginx, локальную"))]
+probe = script[script.index("status_https() {"):script.index("status_renew_timer() {")]
+harness = """
+set -euo pipefail
+die(){ printf '%s\\n' "$*" >&2; exit 1; }
+phase_print(){ :; }
+nginx(){ :; }
+systemctl(){ [[ $* != *"${FAILED_UNIT:-never}"* ]]; }
+runtime_domain(){ printf 'fixture.example\\n'; }
+curl(){
+    if [[ $* == *OPTIONS* ]]; then printf '%s' "${SUB_HTTP:-204}"
+    else printf '%s' "${PANEL_HTTP:-200}"; fi
+    return "${CURL_RC:-0}"
+}
+backup=''
+""" + probe + finish + "\nprintf 'RECEIPT-REACHED\\n'\n"
+for env, success in (({}, True), ({"PANEL_HTTP":"302"},False),
+                     ({"SUB_HTTP":"503"},False), ({"CURL_RC":"60"},False),
+                     ({"FAILED_UNIT":"gowave"},False)):
+    result = execute(["bash","-c",harness], ok=success, env=dict(os.environ, **env))
+    assert ("RECEIPT-REACHED" in result) == success
+print("PASS: final install checks reject stopped GoWave, redirects, HTTP and TLS failures.")
 print("PASS: live-WAL SQLite fixture, backup permissions, isolated restore staging, checksum mismatch, unsafe archive and redacted status.")

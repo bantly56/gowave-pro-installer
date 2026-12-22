@@ -302,8 +302,9 @@ status_https() {
   local host=$1 role=$2 response
   [[ -n $host ]] || return 1
   if [[ $role == panel ]]; then
-    curl -q --noproxy '*' -fsS --max-time 8 --resolve "$host:443:127.0.0.1" \
-      "https://$host/api/system/health" -o /dev/null
+    response=$(curl -q --noproxy '*' -fsS --max-time 8 --resolve "$host:443:127.0.0.1" \
+      "https://$host/api/system/health" -o /dev/null -w '%{http_code}') || return 1
+    [[ $response == 200 ]]
   else
     response=$(curl -q --noproxy '*' -sS --max-time 8 --resolve "$host:443:127.0.0.1" \
       -X OPTIONS -H "Origin: https://$host" -H 'Access-Control-Request-Method: GET' \
@@ -1445,7 +1446,9 @@ if [[ $mode == replace || $mode == check_replace ]]; then
 else
 for path in /opt/gowave /opt/gowave-docker /opt/gowave-node \
             /opt/gowave-subpage /opt/gowave-extended \
-            /opt/remnawave /opt/remnanode /opt/pasarguard /etc/x-ui \
+            /opt/remnawave /opt/remnanode /opt/pasarguard /etc/x-ui /usr/local/x-ui \
+            /etc/systemd/system/x-ui.service /etc/systemd/system/gowave.service \
+            /etc/systemd/system/gowave-node.service \
             /etc/nginx /etc/caddy /etc/apache2 /etc/letsencrypt; do
   if [[ -e "$path" || -L "$path" ]]; then
     die "Найден $path. Этот установщик не заменяет существующую панель или веб-сервер."
@@ -1858,7 +1861,7 @@ exec {receipt_write}>&-
 
 phase_print 'Проверяю Nginx, локальную ноду, сертификаты и таймер продления.'
 nginx -t || die 'Проверка конфигурации Nginx не прошла.' 
-for unit in nginx gowave-node; do
+for unit in nginx gowave gowave-node; do
   systemctl is-active --quiet "$unit" || die "Служба $unit не запущена."
 done
 
@@ -1874,12 +1877,13 @@ for unit in certbot.timer certbot-renew.timer; do
 done
 [[ $renew_ok == true ]] || die 'HTTPS настроен, но таймер Certbot не активен. Проверьте systemctl status certbot.timer.'
 
-# Read only DNS names, never source or display the GoWave environment file.
+# Verify the actual local health and CORS endpoints, not just a TLS connection.
 for key in PANEL_DOMAIN SUB_PUBLIC_DOMAIN; do
-  host=$(runtime_domain "$key") || die "Не удалось прочитать домен $key." 
-  curl -q --noproxy '*' -sS --max-time 12 --resolve "$host:443:127.0.0.1" \
-    "https://$host/" -o /dev/null ||
-    die "Не прошла локальная проверка HTTPS для $host."
+  host=$(runtime_domain "$key") || die "Не удалось прочитать домен $key."
+  role=panel
+  [[ $key != SUB_PUBLIC_DOMAIN ]] || role=subscription
+  status_https "$host" "$role" ||
+    die "Не прошла локальная проверка HTTPS ($role). Не переустанавливайте панель: запустите --status. Доступ администратора можно восстановить через gowave cli."
   printf 'HTTPS проверен: %s\n' "$host"
 done
 [[ -z $backup ]] || printf '%s\n' completed >"$backup/phase"

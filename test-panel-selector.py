@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory() as d:
     (home/'os-release').write_text('ID=ubuntu\nVERSION_ID=26.04\n')
     begin=isolated.index('for path in /opt/gowave', isolated.index('check_ports() {'))
     end=isolated.index('busy=$(ss',begin)
-    isolated=isolated[:begin]+isolated[begin:end].replace('/opt/',f'{d}/opt/').replace('/etc/',f'{d}/etc/')+isolated[end:]
+    isolated=isolated[:begin]+isolated[begin:end].replace('/opt/',f'{d}/opt/').replace('/etc/',f'{d}/etc/').replace('/usr/local/',f'{d}/usr/local/')+isolated[end:]
     isolated=change_once(isolated,"  run_packaged_3xui\n  exit 0", "  printf 'FIXTURE: 3x-ui branch\\n'\n  exit 0")
     isolated=change_once(isolated,"\ncat <<'PROMPT'\nПонадобятся два DNS-имени", "\nprintf 'FIXTURE: GoWave branch\\n'; exit 0\ncat <<'PROMPT'\nПонадобятся два DNS-имени")
     f=home/'installer'
