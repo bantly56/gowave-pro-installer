@@ -161,3 +161,13 @@
 `--backup-3xui` сохраняет согласованную копию SQLite без остановки; `--verify-backup-3xui DIR` проверяет копию без восстановления. / Take a consistent online SQLite snapshot, then verify it without restoring.
 
 `--prepare-restore-3xui DIR` проверяет копию и готовит отдельный файл SQLite без подмены рабочей базы. / Validates the backup and stages an independent SQLite file without touching the live database.
+
+## Сравнение с оригинальной панелью / Upstream parity
+
+- `prepare_verified_panel_release()`: скачивает и проверяет бинарник и frontend выбранной закреплённой версии до остановки служб; оригинальному установщику передаёт приватные локальные копии и манифест. / Prefetches independently pinned release assets before touching running services.
+- `managed_panel_kind()`, `manage_existing_panel()`: определяют единственную управляемую панель по ожидаемым файлам и меткам; открывают меню обслуживания без переустановки. / Recognize a single managed deployment and expose existing maintenance operations.
+- `audit_owned_tree()`, `audit_gowave()`: проверка владельцев, прав и действующих защит systemd, без вывода секретов. / Read-only ownership and service-hardening checks.
+- `migration_check_3xui()`: read-only проверка целостности и совместимости копии SQLite 3x-ui с выбранными ограничениями импортёра GoWave. / Backup integrity and selected importer compatibility checks, no migration.
+- GoWave Preview: оригинальный dev-644e7af, отдельный явный выбор, проверенные файлы и соответствующий исходный код доступны в релизе. / Unmodified, explicitly selected preview snapshot with corresponding source.
+
+Полный обзор: [UPSTREAM_PARITY.md](UPSTREAM_PARITY.md).

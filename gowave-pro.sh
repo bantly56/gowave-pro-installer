@@ -1114,6 +1114,40 @@ run_packaged_preflight() {
     die 'Предварительная проверка сборкой не пройдена. Текущие службы не остановлены.'
 }
 
+# Pin the release files independently of the remote checksum manifest.
+prepare_verified_panel_release() {
+  local arch binary_sha frontend_sha base file digest
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64; binary_sha=3cb47dd51cc79e9bbbd62d1cb91418a3fcb5176ea6be60061589dcddff0b25a7 ;;
+    aarch64|arm64) arch=arm64; binary_sha=7675df8cefc951fd15f3e1573306ab7a1310302f9a6f9d93df65dc32f489ed2e ;;
+    *) die 'GoWave поддерживает Linux amd64 и arm64.' ;;
+  esac
+  frontend_sha=7c80e98030ab60b59128041fa9a8c6379dd3555a4acf3d428e6364c433709804
+  base='https://github.com/aaaSaZaN/gowave/releases/download/v1.5.0'
+  if [[ ${GW_PRO_PANEL_CHANNEL:-stable} == dev ]]; then
+    case "$arch" in
+      amd64) binary_sha=5b72d449ec120ba5485eaaa042f370cf20f034c42b5b9621cdd4e2c2b3ef1499 ;;
+      arm64) binary_sha=b68df07709d7dcedbf0730a2de5accd3a103b644998f1b3a5e12c7bb8684ed45 ;;
+    esac
+    frontend_sha=5e7cc2d20c2777a38fbda52ea65a63ed2c95a0379f53badfa399042673e81bae
+    base='https://github.com/bantly56/gowave-pro-installer/releases/download/gowave-preview-644e7af'
+  fi
+  GW_PRO_PANEL_RELEASE="$tmp/verified-panel-release"
+  (umask 077; mkdir -- "$GW_PRO_PANEL_RELEASE") || die 'Не удалось создать каталог релиза GoWave.'
+  for file in "gowave-linux-$arch" gowave-frontend.tar.gz; do
+    digest=$binary_sha
+    [[ $file != gowave-frontend.tar.gz ]] || digest=$frontend_sha
+    curl -q --proto '=https' --proto-redir '=https' -fLsS \
+      --connect-timeout 15 --max-time 180 --max-filesize 104857600 --retry 2 \
+      -o "$GW_PRO_PANEL_RELEASE/$file" "$base/$file" ||
+      die "Не удалось получить закреплённый файл GoWave: $file. Службы не остановлены."
+    printf '%s  %s\n' "$digest" "$GW_PRO_PANEL_RELEASE/$file" | sha256sum --check --status ||
+      die "Контрольная сумма GoWave не совпала: $file. Службы не остановлены."
+    printf '%s  %s\n' "$digest" "$file" >> "$GW_PRO_PANEL_RELEASE/SHA256SUMS"
+  done
+  export GW_PRO_PANEL_RELEASE
+}
+
 prepare_verified_bootstraps() {
   GW_PRO_NODE_BOOTSTRAP=$tmp/gowave-node-bootstrap.sh
   fetch_verified_bootstrap \
@@ -1140,14 +1174,16 @@ check_resolute_packages() {
 
 choose_panel() {
   local choice
+  GW_PRO_PANEL_CHANNEL=stable
   while :; do
-    printf '%s\n' 'Какую панель установить?' '  1. GoWave (по умолчанию)' '  2. 3x-ui' '  0. Выход' >&2
+    printf '%s\n' 'Какую панель установить?' '  1. GoWave stable (по умолчанию)' '  2. 3x-ui' '  3. GoWave Preview (dev-644e7af; для тестов)' '  0. Выход' >&2
     read -r -p 'Выберите [1]: ' choice || return 1
     case "$choice" in
       1|'') selected_panel=gowave; return 0 ;;
       2) selected_panel=3xui; return 0 ;;
+      3) selected_panel=gowave; GW_PRO_PANEL_CHANNEL=dev; return 0 ;;
       0) return 1 ;;
-      *) printf '%s\n' 'Введите 1, 2 или 0.' >&2 ;;
+      *) printf '%s\n' 'Введите 1, 2, 3 или 0.' >&2 ;;
     esac
   done
 }
@@ -1324,6 +1360,8 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --replace-panels Только GoWave: чистая установка вместо распознанных панелей
   sudo bash gowave-pro.sh --test-renewal  Пробное продление только сертификата GoWave
   sudo bash gowave-pro.sh --status [--json]  Локальная диагностика GoWave
+  sudo bash gowave-pro.sh --manage          Меню обслуживания установленной панели
+  sudo bash gowave-pro.sh --audit-gowave [--json]  Проверка защиты GoWave
   sudo bash gowave-pro.sh --status-3xui [--json]  Локальная диагностика 3x-ui
   sudo bash gowave-pro.sh --tls-3xui [--json]  Проверка реально отдаваемых TLS-сертификатов 3x-ui
   sudo bash gowave-pro.sh --install-xray-editor  Установка локального редактора Xray
@@ -1331,6 +1369,7 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --backup-3xui              Согласованная копия базы SQLite 3x-ui
   sudo bash gowave-pro.sh --verify-backup-3xui DIR   Проверка сохранённой копии 3x-ui
   sudo bash gowave-pro.sh --prepare-restore-3xui DIR  Подготовка отдельной базы 3x-ui без подмены
+  sudo bash gowave-pro.sh --migration-check-3xui DIR [--json]  Проверка копии перед переносом в GoWave
   sudo bash gowave-pro.sh --backup           Копия SQLite и конфигурации
   sudo bash gowave-pro.sh --verify-backup FILE  Проверка архива и .sha256
   sudo bash gowave-pro.sh --prepare-restore FILE  Извлечь проверенную копию отдельно
@@ -1345,6 +1384,235 @@ GoWave Pro: панель, локальная нода и подписки за N
 HELP
 }
 
+managed_panel_kind() {
+  local gw=0 xui=0
+  if [[ -f /opt/gowave/.env && ! -L /opt/gowave/.env &&
+        -f /opt/gowave/gowave.db && ! -L /opt/gowave/gowave.db &&
+        -f /opt/gowave/gowave-server && ! -L /opt/gowave/gowave-server ]] &&
+      grep -Fxq 'GOWAVE_PROXY=nginx-stream' /opt/gowave/.env; then
+    gw=1
+  fi
+  if [[ -f /etc/x-ui/x-ui.db && ! -L /etc/x-ui/x-ui.db &&
+        -f /etc/systemd/system/x-ui.service && ! -L /etc/systemd/system/x-ui.service &&
+        -f /usr/local/x-ui/gowave-local-guard && ! -L /usr/local/x-ui/gowave-local-guard ]] &&
+      grep -Fxq 'ExecStartPre=/usr/local/x-ui/gowave-local-guard --guard-local' /etc/systemd/system/x-ui.service; then
+    xui=1
+  fi
+  case "$gw:$xui" in
+    1:0) printf 'gowave\n' ;;
+    0:1) printf '3xui\n' ;;
+    1:1) printf 'multiple\n' ;;
+    *) printf 'unknown\n' ;;
+  esac
+}
+
+migration_check_3xui() {
+  timeout 90 python3 - "$1" "$2" <<'GOWAVE_MIGRATION_CHECK'
+from pathlib import Path
+from collections import Counter
+from contextlib import closing
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import stat
+import sys
+import uuid
+
+root = Path("/var/backups/gowave-3xui")
+report = {"schema": 1, "scope": "3xui-to-gowave-preflight", "checked": False,
+          "inbounds": 0, "clients": 0, "protocols": {}, "blockers": {}, "warnings": {}}
+blockers, warnings, protocols = Counter(), Counter(), Counter()
+
+def private(path, directory=False):
+    info = path.lstat()
+    wanted = stat.S_ISDIR if directory else stat.S_ISREG
+    if path.resolve(strict=True) != path or not wanted(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise ValueError("unsafe path")
+    return info
+
+try:
+    folder = Path(sys.argv[1])
+    if folder.parent != root or not re.fullmatch(r"3xui-[0-9]{8}T[0-9]{6}Z-[a-z0-9_]{8}", folder.name):
+        raise ValueError("expected backup")
+    private(root, True)
+    private(folder, True)
+    if {p.name for p in folder.iterdir()} != {"x-ui.db", "x-ui.db.sha256"}:
+        raise ValueError("expected backup files")
+    db_file, checksum = folder / "x-ui.db", folder / "x-ui.db.sha256"
+    if not 0 < private(db_file).st_size <= 2 * 1024**3 or private(checksum).st_size != 65:
+        raise ValueError("invalid backup size")
+    with db_file.open("rb") as f:
+        sha = hashlib.file_digest(f, "sha256").hexdigest()
+    if checksum.read_bytes() != (sha + "\n").encode():
+        raise ValueError("backup checksum")
+    emails, subscriptions = set(), set()
+    with closing(sqlite3.connect(db_file.as_uri()+"?mode=ro&immutable=1", uri=True, timeout=4)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA query_only=ON")
+        if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise ValueError("database integrity")
+        query = """
+          SELECT protocol, CASE WHEN length(settings)<=2097152 THEN settings ELSE NULL END
+          FROM inbounds LIMIT 10001
+        """
+        for protocol, raw in db.execute(query):
+            report["inbounds"] += 1
+            if report["inbounds"] > 10000:
+                raise ValueError("too many inbounds for preview")
+            if protocol not in ("vless", "trojan", "shadowsocks"):
+                blockers["unsupported-protocol"] += 1
+                protocols["other"] += 1
+            else:
+                protocols[protocol] += 1
+            try:
+                clients = json.loads(raw)["clients"]
+                if not isinstance(clients, list):
+                    raise ValueError("invalid clients")
+            except (TypeError, ValueError, KeyError):
+                blockers["invalid-inbound-settings"] += 1
+                continue
+            for client in clients:
+                report["clients"] += 1
+                if report["clients"] > 100000:
+                    raise ValueError("too many clients for preview")
+                if not isinstance(client, dict):
+                    blockers["invalid-client"] += 1
+                    continue
+                for key, seen, issue in (("email", emails, "duplicate-email"), ("subId", subscriptions, "duplicate-subscription-id")):
+                    value = client.get(key, "")
+                    if not isinstance(value, str):
+                        blockers["invalid-client-fields"] += 1
+                    elif value:
+                        if value in seen:
+                            warnings[issue] += 1
+                        seen.add(value)
+                expiry = client.get("expiryTime", 0)
+                if type(expiry) is not int:
+                    blockers["invalid-expiry"] += 1
+                elif expiry < 0:
+                    blockers["deferred-expiry"] += 1
+                if protocol == "vless":
+                    try:
+                        uuid.UUID(client.get("id", ""))
+                    except (ValueError, TypeError, AttributeError):
+                        blockers["invalid-vless-uuid"] += 1
+                if protocol in ("trojan", "shadowsocks") and not isinstance(client.get("password"), str):
+                    blockers["invalid-password-field"] += 1
+    report["checked"] = True
+except (OSError, sqlite3.Error, ValueError, TypeError, RuntimeError):
+    blockers["backup-or-schema-not-verified"] += 1
+
+report["blockers"] = dict(blockers)
+report["warnings"] = dict(warnings)
+report["protocols"] = dict(protocols)
+if sys.argv[2] == "json":
+    print(json.dumps(report, indent=2))
+else:
+    print("3x-ui → GoWave: предварительная проверка копии, без импорта.")
+    print(f"Входы: {report['inbounds']}; клиенты: {report['clients']}; протоколы: {dict(protocols)}")
+    print("Блокеры:", dict(blockers) or "нет по проверенным признакам")
+    print("Предупреждения:", dict(warnings) or "нет по проверенным признакам")
+    print("Импортёр GoWave требует отдельной настройки нод, хостов, логинов, IP-лимитов и панели. Этот отчёт не гарантирует перенос.")
+sys.exit(0 if report["checked"] and not blockers else 1)
+GOWAVE_MIGRATION_CHECK
+}
+
+audit_owned_tree() {
+  local path=$1 result
+  [[ -e $path && ! -L $path ]] || return 1
+  result=$(timeout 10 find -P "$path" -xdev \( -type l -o ! -user root -o -perm /022 \) -print -quit) || return 1
+  [[ -z $result ]]
+}
+
+audit_gowave() {
+  local format=$1
+  (( EUID == 0 )) || die 'Запустите --audit-gowave с sudo.'
+  [[ $(managed_panel_kind) == gowave ]] || die 'Не распознана единственная управляемая установка GoWave.'
+  local status_rows='' status_errors=0
+  local property expected
+  status_record root-owned-install test "$(LC_ALL=C stat -c '%F:%G:%u:%a' -- /opt/gowave)" = 'directory:gowave:0:1770'
+  status_record root-owned-binary audit_owned_tree /opt/gowave/gowave-server
+  status_record private-environment test "$(stat -c '%u:%a' -- /opt/gowave/.env)" = '0:640'
+  status_record frontend-dist-present test -d /opt/gowave/frontend/dist
+  status_record frontend-protected audit_owned_tree /opt/gowave/frontend
+  while IFS='=' read -r property expected; do
+    status_record "systemd-$property" test "$(systemctl show gowave.service --property="$property" --value 2>/dev/null)" = "$expected"
+  done <<'POLICY'
+User=gowave
+Group=gowave
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+POLICY
+  status_record update-watcher systemctl is-active --quiet gowave-update.path
+  status_record management-firewall status_node_firewall
+  if [[ $format == json ]]; then
+    printf '%s' "$status_rows" | python3 -c 'import json,sys; print(json.dumps({"schema":1,"scope":"local-hardening","checks":dict(line.rstrip("\n").split("\t",1) for line in sys.stdin)},indent=2))'
+  else
+    printf 'GoWave: проверка прав и действующих защит systemd, без изменения сервера. Это не полный аудит уязвимостей.\n%s' "$status_rows"
+  fi
+  (( status_errors == 0 ))
+}
+
+manage_existing_panel() {
+  local kind=$1 choice option target script="${BASH_SOURCE[0]}"
+  [[ $kind == gowave || $kind == 3xui ]] || die 'Не распознана единственная управляемая панель. Ничего не меняю.'
+  [[ -f $script && -t 0 && -t 1 ]] || die 'Для меню скачайте скрипт в файл и запустите в SSH-терминале.'
+  script=$(realpath -- "$script") || die 'Не удалось определить путь установщика.'
+  while :; do
+    printf '\nПанель %s уже установлена. Выберите обслуживание:\n' "$kind"
+    printf '%s\n' '  1. Диагностика' '  2. Ресурсы VPS' '  3. Создать резервную копию' \
+      '  4. Проверить копию' '  5. Подготовить восстановление отдельно'
+    if [[ $kind == gowave ]]; then
+      printf '%s\n' '  6. Проверить защиту GoWave' '  7. Инструкция по обновлению и восстановлению доступа'
+    else
+      printf '%s\n' '  6. Проверка TLS' '  7. Предпросмотр ремонта' '  8. Проверить копию перед переносом в GoWave'
+    fi
+    printf '%s\n' '  0. Выход (установка не выполняется)'
+    read -r -p 'Выберите [0]: ' choice || return 0
+    option='' target=''
+    case "$choice" in
+      ''|0) return 0 ;;
+      1) option=--status ;;
+      2) option=--resources ;;
+      3) option=--backup ;;
+      4) option=--verify-backup ;;
+      5) option=--prepare-restore ;;
+      6) if [[ $kind == gowave ]]; then option=--audit-gowave; else option=--tls-3xui; fi ;;
+      7)
+        if [[ $kind == gowave ]]; then
+          printf '%s\n' 'Сначала создайте и проверьте копию (пункты 3 и 4), затем используйте штатное обновление в панели GoWave.' \
+            'Для восстановления доступа штатный CLI: gowave cli. Смена доменов требует согласованной перенастройки TLS, ноды и подписок.' \
+            'Мастер не запускает обновление, не удаляет базу и не меняет домены.'
+          continue
+        fi
+        option=--repair-plan-3xui ;;
+      8) if [[ $kind == 3xui ]]; then option=--migration-check-3xui; else continue; fi ;;
+      *) printf 'Выберите номер из меню.\n'; continue ;;
+    esac
+    if [[ $kind == 3xui && $option =~ ^--(status|backup|verify-backup|prepare-restore)$ ]]; then
+      option="$option-3xui"
+    fi
+    if [[ $option == --verify-backup* || $option == --prepare-restore* || $option == --migration-check-3xui ]]; then
+      read -r -p 'Путь к копии (пусто — отменить): ' target || return 0
+      [[ -n $target ]] || continue
+      bash "$script" "$option" "$target" || printf 'Проверка или операция завершилась ошибкой; см. вывод выше.\n' >&2
+    else
+      bash "$script" "$option" || printf 'Проверка или операция завершилась ошибкой; см. вывод выше.\n' >&2
+    fi
+  done
+}
+
 case "${1:-}" in
   -h|--help) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; usage; exit 0 ;;
   --list-routing-profiles) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; list_routing_profiles; exit 0 ;;
@@ -1354,6 +1622,20 @@ case "${1:-}" in
     timeout 5 python3 - check "$2" < <(emit_happ_helper) || die 'Профиль Happ не прошёл проверку.'
     exit 0 ;;
   --list-happ-profiles) [[ $# -eq 1 ]] || die 'Лишние аргументы.'; happ_catalog_list; exit 0 ;;
+  --manage)
+    [[ $# -eq 1 ]] || die 'Лишние аргументы.'
+    (( EUID == 0 )) || die 'Запустите --manage с sudo.'
+    manage_existing_panel "$(managed_panel_kind)"
+    exit 0 ;;
+  --audit-gowave)
+    [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die 'Используйте --audit-gowave [--json].'
+    if [[ $# -eq 2 ]]; then audit_gowave json; else audit_gowave text; fi
+    exit 0 ;;
+  --migration-check-3xui)
+    [[ $# -eq 2 || ( $# -eq 3 && $3 == --json ) ]] || die 'Используйте --migration-check-3xui DIR [--json].'
+    (( EUID == 0 )) || die 'Запустите --migration-check-3xui с sudo.'
+    if [[ $# -eq 3 ]]; then migration_check_3xui "$2" json; else migration_check_3xui "$2" text; fi
+    exit 0 ;;
   --resources)
     [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die 'Используйте --resources [--json].'
     command -v timeout >/dev/null || die 'Не найдена команда timeout.'
@@ -1494,6 +1776,14 @@ backup=''
 tmp=''
 unset GW_PRO_PANEL GW_PRO_SUB
 selected_panel=gowave
+GW_PRO_PANEL_CHANNEL=stable
+if [[ $mode == install ]]; then
+  existing_kind=$(managed_panel_kind)
+  case "$existing_kind" in
+    gowave|3xui) manage_existing_panel "$existing_kind"; exit 0 ;;
+    multiple) die 'Найдены обе управляемые панели. Используйте отдельные команды диагностики.' ;;
+  esac
+fi
 if [[ $mode == install ]] && ! choose_panel; then
   printf 'Отменено.\n'
   exit 0
@@ -1732,6 +2022,11 @@ if [[ $selected_panel == 3xui ]]; then
   trap 'exit 143' TERM
   run_packaged_3xui
   exit 0
+fi
+
+if [[ $GW_PRO_PANEL_CHANNEL == dev ]]; then
+  printf '%s\n' 'Выбрана экспериментальная сборка GoWave dev-644e7af. Только новая тестовая установка.' \
+    'Возможны изменения схемы базы; переход обратно на stable без проверки и копии небезопасен.'
 fi
 
 cat <<'PROMPT'
@@ -2086,12 +2381,28 @@ code = harden_anchor('    if ! SECRET_KEY="$secret" NODE_PORT="$port" sh "$insta
                      '    if ! SECRET_KEY="$secret" NODE_PORT="$port" GOWAVE_NODE_VERSION=v1.1.7 sh "$installer"; then')
 installer.write_text(code, encoding="utf-8")
 GW_RESOURCE_PROFILE
+# The original installer consumes and rechecks the verified local release.
+python3 - "$tmp/install.sh" <<'GW_PIN_RELEASE'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text(encoding="utf-8")
+old = """        curl -fsSL --retry 3 -o "$dir/$file" "$(release_url "$file")" || die "$(t 'Не удалось скачать' 'Could not download') $file" """
+old = old.rstrip()
+new = """        [ -f "${GW_PRO_PANEL_RELEASE:?}/$file" ] && [ ! -L "$GW_PRO_PANEL_RELEASE/$file" ] &&
+            cp -- "$GW_PRO_PANEL_RELEASE/$file" "$dir/$file" || die "Не найден проверенный файл релиза: $file" """
+if s.count(old) != 1:
+    raise SystemExit("Unexpected upstream release downloader; refusing to run")
+p.write_text(s.replace(old, new.rstrip()), encoding="utf-8")
+GW_PIN_RELEASE
 bash -n "$tmp/install.sh"
 open_install_receipt
 phase_print 'Запускаю готовый модуль предварительной проверки.'
 run_packaged_preflight
 phase_print 'Проверяю закреплённые установщики Docker и ноды.'
 prepare_verified_bootstraps
+phase_print 'Загружаю и сверяю бинарник и интерфейс выбранного релиза GoWave до остановки служб.'
+prepare_verified_panel_release
 
 # Run package resolution before stopping any existing services.
 check_resolute_packages
@@ -2110,7 +2421,9 @@ fi
 phase_print 'Запускаю штатный установщик GoWave.' 
 
 unset GOWAVE_ACTION GOWAVE_CHANNEL GOWAVE_VERSION
-env -u SHELLOPTS -u BASH_ENV bash "$tmp/install.sh" --stable --version v1.5.0 --lang ru --my-next-install-would-be-manual \
+gowave_release_args=(--stable --version v1.5.0)
+[[ $GW_PRO_PANEL_CHANNEL != dev ]] || gowave_release_args=(--dev)
+env -u SHELLOPTS -u BASH_ENV bash "$tmp/install.sh" "${gowave_release_args[@]}" --lang ru --my-next-install-would-be-manual \
   8>&"$receipt_write" {receipt_read}<&- {receipt_write}>&- ||
   die "GoWave завершил установку с ошибкой. Не удаляйте данные. Старая конфигурация: ${backup:-не заменялась}. Лог: /var/log/gowave-install.log. Для восстановления входа: gowave cli."
 exec {receipt_write}>&-

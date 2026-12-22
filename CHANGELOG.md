@@ -6,6 +6,14 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-22 · Сравнение с GoWave / Upstream parity
+
+- Добавлен отдельный вариант GoWave Preview dev-644e7af (оригинальная экспериментальная сборка); стабильная v1.5.0 остаётся по умолчанию. Снимок включает официальные изменения интерфейса, доставки OAuth callback и фоновых задач, без копирования backend в private-модуль. Исходный код и лицензия приложены к [снимку](https://github.com/bantly56/gowave-pro-installer/releases/tag/gowave-preview-644e7af).
+- Бинарник и frontend обеих версий проверяются по закреплённым SHA-256 до остановки старых служб. Установщик использует локальные проверенные копии.
+- Повторный запуск на распознанной панели открывает меню обслуживания. Новые команды: `--manage`, `--audit-gowave [--json]`, `--migration-check-3xui DIR [--json]`. Проверка миграции ничего не импортирует.
+- Сравнение возможностей и совместимости: [UPSTREAM_PARITY.md](UPSTREAM_PARITY.md).
+- Tests: both architectures' official stable and preview release assets verified; preview amd64 local SQLite/HTTP smoke test; isolated fixtures for release integrity, maintenance selection, protection checks and migration preflight. All public offline suites passed. No live VPS deployment.
+
 ## 2026-12-22 · TLS-диагностика 3x-ui / 3x-ui TLS diagnostics
 
 - `--tls-3xui [--json]`: проверка сертификатов, реально отдаваемых управляемым Nginx, включая цепочку доверия, имя и запас срока больше 14 дней. Команда не требует доступа к GitHub и не меняет конфигурацию.

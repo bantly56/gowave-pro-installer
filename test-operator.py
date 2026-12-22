@@ -355,3 +355,80 @@ stream {{
     saved=fixture/"saved.conf"; http.rename(saved); http.symlink_to(saved)
     assert invoke({},pem,success=False)=={"managed-config":"missing-or-unrecognised"}
 print("PASS: real 3x-ui TLS CLI: gateway and legacy, valid/short-lived/wrong-name/untrusted, HTTP/2, bad route, unsafe or missing config, redaction.")
+
+# Compare GoWave service policy on a synthetic host; report only check labels.
+with tempfile.TemporaryDirectory() as d:
+    from shlex import quote
+    tree=Path(d)/"frontend"
+    tree.mkdir()
+    tfile=tree/"index.html"; tfile.write_text("test")
+    tree.chmod(0o755); tfile.chmod(0o644)
+    owned=script[script.index("audit_owned_tree() {"):script.index("audit_gowave() {")].replace("! -user root",f"! -uid {os.getuid()}")
+    def tree_check():
+        return subprocess.run(["bash","-c",owned+"\naudit_owned_tree "+quote(str(tree))],capture_output=True,timeout=5).returncode
+    assert tree_check()==0
+    tfile.chmod(0o666); assert tree_check()!=0; tfile.chmod(0o644)
+    (tree/"link").symlink_to(tfile); assert tree_check()!=0; (tree/"link").unlink()
+    code=script[script.index("audit_gowave() {"):script.index("manage_existing_panel() {")].replace("(( EUID == 0 ))","true")
+    recorder=script[script.index("status_record() {"):script.index("status_listener() {")]
+    harness=r"""
+set -euo pipefail
+die(){ exit 1; }
+managed_panel_kind(){ echo gowave; }
+audit_owned_tree(){ [[ ${BAD_TREE:-no} != yes ]]; }
+status_node_firewall(){ :; }
+stat(){ if [[ "$*" == *".env"* ]]; then echo 0:640; else echo directory:gowave:0:1770; fi; }
+test(){ if [[ "$*" == '-d /opt/gowave/frontend/dist' ]]; then return 0; fi; builtin test "$@"; }
+systemctl(){
+  if [[ "$1" == is-active ]]; then return 0; fi
+  case "$3" in
+    --property=User) echo "${BAD_USER:-gowave}";;
+    --property=Group) echo gowave;;
+    --property=ProtectSystem) echo strict;;
+    *) echo yes;;
+  esac
+}
+"""
+    result=execute(["bash","-c",harness+recorder+code+"\naudit_gowave json"])
+    assert all(v=="ok" for v in json.loads(result)["checks"].values()),result
+    result=execute(["bash","-c",harness+recorder+code+"\naudit_gowave json"],ok=False,env=dict(os.environ,BAD_TREE="yes",BAD_USER="root"))
+    checks=json.loads(result)["checks"]
+    assert checks["systemd-User"]=="failed" and checks["frontend-protected"]=="failed"
+print("PASS: effective GoWave service hardening, writable or symlinked frontend, report redaction.")
+
+# Verified backup preflight: count only compatibility findings, never clients'
+# names, IDs, secrets or subscription tokens. Original DB remains byte-identical.
+import hashlib
+with tempfile.TemporaryDirectory(prefix="xui-migration-") as directory:
+    fixture=Path(directory)
+    backup=fixture/"3xui-20261222T192000Z-abcdefgh"; backup.mkdir(mode=0o700)
+    dbfile=backup/"x-ui.db"; digest=backup/"x-ui.db.sha256"
+    source=script.replace('root = Path("/var/backups/gowave-3xui")',f'root = Path({str(fixture)!r})')
+    source=source.replace("info.st_uid != 0",f"info.st_uid != {os.getuid()}")
+    source=source.replace("(( EUID == 0 )) || die 'Запустите --migration-check-3xui с sudo.'","true")
+    launcher=fixture/"installer.sh"; launcher.write_text(source)
+    identifier="83cce643-0cfb-4444-a947-3b892cd44113"
+    private_data="SECRET-NOT-IN-REPORT"
+    def replace_inbounds(rows):
+        if dbfile.exists(): dbfile.unlink()
+        with sqlite3.connect(dbfile) as db:
+            db.execute("CREATE TABLE inbounds(protocol TEXT, settings TEXT)")
+            db.executemany("INSERT INTO inbounds VALUES(?,?)",[(p,json.dumps({"clients":c})) for p,c in rows])
+        dbfile.chmod(0o600)
+        digest.write_text(hashlib.sha256(dbfile.read_bytes()).hexdigest()+"\n"); digest.chmod(0o600)
+    def check(success=True):
+        before=dbfile.read_bytes()
+        result=execute(["bash",str(launcher),"--migration-check-3xui",str(backup),"--json"],ok=success)
+        assert private_data not in result and identifier not in result
+        assert dbfile.read_bytes()==before
+        return json.loads(result)
+    client={"id":identifier,"email":private_data,"subId":private_data,"expiryTime":0}
+    replace_inbounds([("vless",[client]),("trojan",[{"password":private_data,"email":"other"}])])
+    report=check(); assert report["checked"] and report["clients"]==2 and report["blockers"]=={},report
+    replace_inbounds([("vless",[client,client]),("vmess",[{"expiryTime":-1}]),("vless",[{"id":"bad"}])])
+    report=check(False)
+    assert report["blockers"]=={"unsupported-protocol":1,"deferred-expiry":1,"invalid-vless-uuid":1},report
+    assert report["warnings"]=={"duplicate-email":1,"duplicate-subscription-id":1},report
+    digest.write_text("0"*64+"\n")
+    report=check(False); assert not report["checked"] and report["blockers"]=={"backup-or-schema-not-verified":1},report
+print("PASS: migration preflight verified immutable backup, protocol and client blockers, duplicate warnings, tampered hash and redaction.")

@@ -397,3 +397,50 @@ curl(){
         assert subprocess.run(["bash",str(root/"gowave-pro.sh"),*args],capture_output=True,timeout=5).returncode == 0
 
 print("PASS: public-IPv4 domain generation, Happ presets, SRR isolation, resource settings and private final receipt.")
+
+# Prepared release is pinned independently of remote mutable SHA256SUMS.
+# Exercise both architectures, corrupt files, failed fetch and unsupported arch.
+with tempfile.TemporaryDirectory() as d:
+    from shlex import quote
+    import hashlib,re
+    base=Path(d)
+    source=script[script.index("prepare_verified_panel_release() {"):script.index("prepare_verified_bootstraps() {")]
+    binary=b"fixture-binary"
+    frontend=b"fixture-frontend"
+    bsha=hashlib.sha256(binary).hexdigest()
+    fsha=hashlib.sha256(frontend).hexdigest()
+    source=re.sub(r"binary_sha=[0-9a-f]{64}",f"binary_sha={bsha}",source)
+    source=re.sub(r"frontend_sha=[0-9a-f]{64}",f"frontend_sha={fsha}",source)
+    for arch in ("x86_64","aarch64","unknown"):
+        for mode in ("good","bad","offline"):
+            target=Path(tempfile.mkdtemp(dir=d))
+            harness=f"""
+set -euo pipefail
+tmp={quote(str(target))}
+die() {{ echo "$*" >&2; exit 1; }}
+uname() {{ echo {arch}; }}
+curl() {{
+  [[ {mode} != offline ]] || return 7
+  local output=''
+  while (($#)); do if [[ $1 == -o ]]; then shift; output=$1; fi; shift; done
+  [[ -n $output ]] || return 8
+  if [[ {mode} == bad ]]; then printf '%s' broken >"$output"
+  elif [[ $output == *frontend.tar.gz ]]; then printf '%s' fixture-frontend >"$output"
+  else printf '%s' fixture-binary >"$output"; fi
+}}
+"""
+            p=subprocess.run(["bash","-c",harness+source+"\nprepare_verified_panel_release"],capture_output=True,timeout=5)
+            good=arch!="unknown" and mode=="good"
+            assert (p.returncode==0)==good,(arch,mode,p)
+            if good:
+                release=target/"verified-panel-release"
+                subprocess.run(["sha256sum","-c","SHA256SUMS"],cwd=release,check=True,capture_output=True)
+    patch=heredoc("GW_PIN_RELEASE")
+    template=base/"upstream.sh"
+    template.write_text('for file in a b; do\n        curl -fsSL --retry 3 -o "$dir/$file" "$(release_url "$file")" || die "$(t \'Не удалось скачать\' \'Could not download\') $file"\ndone\n')
+    subprocess.run(["python3","-c",patch,str(template)],check=True)
+    assert 'GW_PRO_PANEL_RELEASE' in template.read_text() and 'curl -fsSL' not in template.read_text()
+    subprocess.run(["bash","-n",str(template)],check=True)
+    assert subprocess.run(["python3","-c",patch,str(template)],capture_output=True).returncode!=0
+    assert script.rindex("\nprepare_verified_panel_release\n") < script.rindex("\n  prepare_replacement\n")
+print("PASS: fixed GoWave release assets verified for amd64/arm64; offline, tampered, moved-anchor cases rejected before replacement.")

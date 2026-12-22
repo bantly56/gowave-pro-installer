@@ -13,7 +13,7 @@ die='die() { printf "%s\\n" "$*" >&2; exit 1; }; set -Eeuo pipefail\n'
 def run(body, stdin=''):
     return subprocess.run(['bash','-c',die+code+body],input=stdin,text=True,capture_output=True,timeout=6)
 
-for choices, expected in [('1\n','gowave'),('\n','gowave'),('2\n','3xui'),('x\n2\n','3xui'),('0\n','exit'),('','exit')]:
+for choices, expected in [('1\n','gowave'),('\n','gowave'),('2\n','3xui'),('3\n','gowave'),('x\n2\n','3xui'),('0\n','exit'),('','exit')]:
     p=run('if choose_panel; then echo "$selected_panel"; else echo exit; fi',choices)
     assert p.returncode==0 and p.stdout.strip()==expected,(p,expected)
 
@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory() as d:
     f=home/'installer'
     f.write_text(isolated)
     env={**os.environ,'PATH':str(fakes)+':'+os.environ['PATH']}
-    for answers, signal in [(b'\n',b'FIXTURE: GoWave branch'),(b'2\n',b'FIXTURE: 3x-ui branch'),(b'0\n','Отменено'.encode())]:
+    for answers, signal in [(b'\n',b'FIXTURE: GoWave branch'),(b'2\n',b'FIXTURE: 3x-ui branch'),(b'3\n',b'FIXTURE: GoWave branch'),(b'0\n','Отменено'.encode())]:
         master,slave=pty.openpty()
         child=subprocess.Popen(['bash',str(f)],env=env,stdin=slave,stdout=slave,stderr=slave)
         os.close(slave)
@@ -237,3 +237,51 @@ run_packaged_3xui --status --json
     assert p.returncode != 0, p
     code = current
 print('PASS: offline cached module, corruption, new digest, unsafe permissions and symlinks; no real /var/cache touched.')
+
+# Managed-install detection and menu are isolated; mock only child dispatch,
+# so choosing maintenance cannot run any installation, stop or delete service.
+with tempfile.TemporaryDirectory() as d:
+    from shlex import quote
+    home=Path(d)
+    for folder in ("opt/gowave","etc/x-ui","etc/systemd/system","usr/local/x-ui"):
+        (home/folder).mkdir(parents=True,exist_ok=True)
+    gw=home/"opt/gowave"
+    xdb=home/"etc/x-ui/x-ui.db"
+    unit=home/"etc/systemd/system/x-ui.service"
+    guard=home/"usr/local/x-ui/gowave-local-guard"
+    detect=script[script.index("managed_panel_kind() {"):script.index("audit_owned_tree() {")]
+    # Preserve the exact service marker while relocating only inspected files.
+    marker="ExecStartPre=/usr/local/x-ui/gowave-local-guard --guard-local"
+    detect=detect.replace(marker,"MARKER_PLACEHOLDER")
+    detect=detect.replace("/opt/",f"{d}/opt/").replace("/etc/",f"{d}/etc/").replace("/usr/local/",f"{d}/usr/local/").replace("MARKER_PLACEHOLDER",marker)
+    def kind():
+        return subprocess.check_output(["bash","-c",detect+"\nmanaged_panel_kind"],text=True).strip()
+    assert kind()=="unknown"
+    (gw/".env").write_text("GOWAVE_PROXY=nginx-stream\nAPP_SECRET=PRIVATE_TEST_SECRET\n")
+    (gw/"gowave.db").touch(); (gw/"gowave-server").touch()
+    assert kind()=="gowave"
+    xdb.touch(); guard.touch(); unit.write_text(marker+"\n")
+    assert kind()=="multiple"
+    (gw/"gowave.db").unlink()
+    assert kind()=="3xui"
+    unit.unlink(); unit.symlink_to(guard)
+    assert kind()=="unknown"
+    menu=script[script.index("manage_existing_panel() {"):script.index('case "${1:-}" in\n  -h|--help')]
+    menu=menu.replace('[[ -f $script && -t 0 && -t 1 ]]','true').replace('script=$(realpath -- "$script")','script=/fixture/installer')
+    menu=menu.replace('bash "$script" "$option" "$target"','printf "CALL:%s:%s\\n" "$option" "$target"')
+    menu=menu.replace('bash "$script" "$option"','printf "CALL:%s\\n" "$option"')
+    for kind_id,suffix in (("gowave",""),("3xui","-3xui")):
+        p=subprocess.run(["bash","-c",menu+"\nmanage_existing_panel "+kind_id],
+                         input="1\n2\n3\n4\n/path with spaces\n5\n/restore\n6\n7\n0\n",text=True,capture_output=True,timeout=5)
+        assert p.returncode==0,p
+        calls=[s for s in p.stdout.splitlines() if s.startswith("CALL:")]
+        assert calls[:5]==["CALL:--status"+suffix,"CALL:--resources","CALL:--backup"+suffix,
+                           "CALL:--verify-backup"+suffix+":/path with spaces","CALL:--prepare-restore"+suffix+":/restore"],calls
+        assert calls[5:]==(["CALL:--audit-gowave"] if kind_id=="gowave" else ["CALL:--tls-3xui","CALL:--repair-plan-3xui"])
+        p=subprocess.run(["bash","-c",menu+"\nmanage_existing_panel "+kind_id],input="0\n",text=True,capture_output=True,timeout=5)
+        assert p.returncode==0 and "CALL:" not in p.stdout,p
+print("PASS: managed-panel recognition, conflict and symlink rejection, both maintenance menus and cancellation.")
+
+p=run('choose_panel; printf "%s\\n" "$GW_PRO_PANEL_CHANNEL"', "3\n")
+assert p.returncode==0 and p.stdout.strip()=="dev",p
+print("PASS: preview selection is opt-in; stable remains the default.")

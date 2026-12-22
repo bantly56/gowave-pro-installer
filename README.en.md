@@ -19,7 +19,7 @@
 
 ## Quick start
 
-One command opens the menu: **1. GoWave**, **2. 3x-ui**, **0. Exit**. **GoWave** keeps the existing Nginx, DNS and subscription setup wizard.
+One command opens the menu: **1. GoWave stable**, **2. 3x-ui**, **3. GoWave Preview**, **0. Exit**. Stable keeps the existing Nginx, DNS and subscription setup wizard. Preview is an experimental snapshot for fresh test VPS deployments only.
 
 1. Prepare a clean **Debian 12**, **Ubuntu 24.04**, or **Ubuntu 26.04** VPS with Bash, curl, Python 3 and systemd. For GoWave, make TCP ports **80** and **443** reachable from the internet.
 2. A fresh GoWave install offers free automatic hostnames with DNS checks by default; you can also supply your own two hostnames. For your own names, point A/AAAA to the VPS, disable CDN proxying and remove stale AAAA records.
@@ -59,6 +59,16 @@ bash gowave-pro.sh --check-ip YOUR_VPS_IP
 Supply up to two space-separated IPv4 or IPv6 addresses. The service receives the queried IPs and sees the request source IP. No domain names, keys or panel data are sent. The result does not affect installation or routing. The command exits with 0 if all lookups returned a result, including blocklist hits, and 2 for unavailable results or invalid IP addresses. A clean lookup does not prove that the VPS is reachable from any particular ISP.
 
 The installer also offers the lookup after domain selection. It is off by default.
+
+## Existing installation maintenance
+
+Re-running the saved installer detects a single managed panel and opens the maintenance menu instead of reinstalling. Run `sudo bash gowave-pro.sh --manage` explicitly. The menu exposes local diagnostics, resources, backup and verification, isolated restore preparation, GoWave hardening or 3x-ui TLS and repair preview. It does not update, reinstall, delete or change domains automatically.
+
+`sudo bash gowave-pro.sh --audit-gowave [--json]` checks root-owned code/config and effective systemd protections, the update watcher and the node-management firewall. This is a local hardening check, not a complete vulnerability audit.
+
+`sudo bash gowave-pro.sh --migration-check-3xui DIR [--json]` verifies a 3x-ui backup's digest and SQLite schema, identifies selected known importer limitations and duplicate client identifiers without printing credentials. It does not import data.
+
+Stable GoWave v1.5.0 remains default. Option 3 selects the explicitly experimental, unmodified upstream dev-644e7af [snapshot and corresponding source](https://github.com/bantly56/gowave-pro-installer/releases/tag/gowave-preview-644e7af) on a fresh test VPS. Existing deployments are never switched to dev automatically. Exact binary and frontend SHA-256 digests are pinned and verified before stopping existing services. [Upstream comparison](UPSTREAM_PARITY.md).
 
 ## Installation choices
 
@@ -205,6 +215,6 @@ Do not delete the panel data if installation fails. Replacement does not migrate
 
 ## Status and limitations
 
-This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets GoWave **v1.5.0**. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Syntax and configuration generation are checked separately; a full VPS deployment and real client connections have not been verified. Start with a test server.
+This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets stable GoWave **v1.5.0** and offers a separate experimental **dev-644e7af** snapshot. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Syntax and configuration generation are checked separately; a full VPS deployment and real client connections have not been verified. Start with a test server.
 
 Additional VPS nodes are not deployed. Remove passwords, tokens and subscription URLs before sharing logs.
