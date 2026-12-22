@@ -194,6 +194,16 @@ GitHub Actions checks installer syntax, routing, diagnostics, backups and IP loo
 
 3x-ui restore staging: `sudo bash gowave-pro.sh --prepare-restore-3xui DIR`. Validates the backup and checks local panel and subscription bindings, then places an independent copy in a private `restore-*` directory. It does not replace the live database, change services, or restore Nginx or TLS material.
 
+### Additional maintenance tools
+
+- `sudo bash gowave-pro.sh --backup-list [--json]` lists local panel database and configuration snapshots, sizes and presence of verification metadata (not an integrity verdict).
+- `sudo bash gowave-pro.sh --snapshot-config` stores managed panel, Nginx, systemd and, when HTTPS is configured, TLS certificate/key files in root-only `/var/backups/gowave-config/`. Databases require their own backup command; ACME accounts, Docker images and unrelated services are excluded.
+- `sudo bash gowave-pro.sh --verify-config-snapshot DIR` validates SHA-256 and matching TLS key pairs without restoring or modifying services. Snapshots contain unencrypted secrets: keep private.
+- `bash gowave-pro.sh --network-report [--json]` reports current TCP algorithm, loaded BBR availability, qdisc and forwarding without modifying kernel settings.
+- `sudo bash gowave-pro.sh --restart-panel` requires typing `RESTART PANEL`, only restarts the recognized panel service and checks its active state. Connections may be briefly interrupted; run full diagnostics afterward.
+
+These operations are exposed in the maintenance menu and introduce no dependency on another installer.
+
 ## Troubleshooting
 
 | Symptom | Check |

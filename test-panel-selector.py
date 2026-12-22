@@ -278,6 +278,13 @@ with tempfile.TemporaryDirectory() as d:
         assert calls[:5]==["CALL:--status"+suffix,"CALL:--resources","CALL:--backup"+suffix,
                            "CALL:--verify-backup"+suffix+":/path with spaces","CALL:--prepare-restore"+suffix+":/restore"],calls
         assert calls[5:]==(["CALL:--audit-gowave"] if kind_id=="gowave" else ["CALL:--tls-3xui","CALL:--repair-plan-3xui"])
+        p=subprocess.run(["bash","-c",menu+"\nmanage_existing_panel "+kind_id],
+                         input="9\n10\n11\n/private snapshot\n12\n13\n0\n",text=True,capture_output=True,timeout=5)
+        assert p.returncode==0,p
+        assert [x for x in p.stdout.splitlines() if x.startswith("CALL:")]==[
+            "CALL:--backup-list","CALL:--snapshot-config","CALL:--verify-config-snapshot:/private snapshot",
+            "CALL:--network-report","CALL:--restart-panel"],p
+
         p=subprocess.run(["bash","-c",menu+"\nmanage_existing_panel "+kind_id],input="0\n",text=True,capture_output=True,timeout=5)
         assert p.returncode==0 and "CALL:" not in p.stdout,p
 print("PASS: managed-panel recognition, conflict and symlink rejection, both maintenance menus and cancellation.")

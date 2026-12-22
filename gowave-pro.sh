@@ -1362,6 +1362,11 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --status [--json]  Локальная диагностика GoWave
   sudo bash gowave-pro.sh --manage          Меню обслуживания установленной панели
   sudo bash gowave-pro.sh --audit-gowave [--json]  Проверка защиты GoWave
+  sudo bash gowave-pro.sh --backup-list [--json]  Список приватных копий обеих панелей
+  sudo bash gowave-pro.sh --snapshot-config     Копия управляемых конфигов и TLS-ключей
+  sudo bash gowave-pro.sh --verify-config-snapshot DIR  Проверка снимка конфигурации
+  bash gowave-pro.sh --network-report [--json]  Локальные сетевые параметры
+  sudo bash gowave-pro.sh --restart-panel      Перезапуск распознанной панели с подтверждением
   sudo bash gowave-pro.sh --status-3xui [--json]  Локальная диагностика 3x-ui
   sudo bash gowave-pro.sh --tls-3xui [--json]  Проверка реально отдаваемых TLS-сертификатов 3x-ui
   sudo bash gowave-pro.sh --install-xray-editor  Установка локального редактора Xray
@@ -1404,6 +1409,268 @@ managed_panel_kind() {
     1:1) printf 'multiple\n' ;;
     *) printf 'unknown\n' ;;
   esac
+}
+
+backup_catalog() {
+  timeout 20 python3 - "$1" <<'GOWAVE_BACKUP_LIST'
+from pathlib import Path
+import json
+import re
+import stat
+import sys
+
+sets = (
+    ("gowave", Path("/var/backups/gowave-pro"), r"gowave-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.tar\.gz", False),
+    ("3xui", Path("/var/backups/gowave-3xui"), r"3xui-[0-9]{8}T[0-9]{6}Z-[a-z0-9_]{8}", True),
+    ("config", Path("/var/backups/gowave-config"), r"config-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}", True),
+)
+rows, unavailable = [], []
+def safe(path, directory=False):
+    info=path.lstat()
+    return (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)) and info.st_uid==0 and not info.st_mode&0o077 and path.resolve()==path
+
+for kind, root, pattern, directory in sets:
+    try:
+        if not safe(root, True):
+            unavailable.append(kind)
+            continue
+        for path in root.iterdir():
+            if not re.fullmatch(pattern, path.name):
+                continue
+            try:
+                if not safe(path, directory):
+                    continue
+                if kind=="gowave":
+                    size=path.stat().st_size
+                    present=safe(Path(str(path)+".sha256"))
+                elif kind=="3xui":
+                    size=(path/"x-ui.db").stat().st_size if safe(path/"x-ui.db") else 0
+                    present=safe(path/"x-ui.db.sha256")
+                else:
+                    size=sum(f.stat().st_size for f in path.iterdir() if safe(f))
+                    present=safe(path/"manifest.json") and safe(path/"manifest.sha256")
+                rows.append({"kind":kind,"name":path.name,"bytes":size,"metadata_present":present})
+            except OSError:
+                rows.append({"kind":kind,"name":path.name,"bytes":None,"metadata_present":False})
+    except FileNotFoundError:
+        if root.is_symlink(): unavailable.append(kind)
+    except OSError:
+        unavailable.append(kind)
+rows.sort(key=lambda r:r["name"],reverse=True)
+report={"schema":1,"scope":"local-backup-catalog","backups":rows,"unavailable":unavailable}
+if sys.argv[1]=="json":
+    print(json.dumps(report,indent=2))
+else:
+    print("Локальные копии (наличие метаданных не означает проверку SHA-256):")
+    for r in rows:
+        print(r["kind"],r["name"],r["bytes"],"bytes; metadata:", "ok" if r["metadata_present"] else "missing")
+    if not rows: print("Копий в стандартных каталогах не найдено.")
+    if unavailable: print("Недоступные или небезопасные каталоги:", ", ".join(unavailable))
+sys.exit(1 if unavailable else 0)
+GOWAVE_BACKUP_LIST
+}
+
+network_report() {
+  timeout 10 python3 - "$1" <<'GOWAVE_NETWORK_REPORT'
+from pathlib import Path
+import json
+import sys
+
+fields={
+    "tcp_congestion_control":"/proc/sys/net/ipv4/tcp_congestion_control",
+    "available_congestion_controls":"/proc/sys/net/ipv4/tcp_available_congestion_control",
+    "default_qdisc":"/proc/sys/net/core/default_qdisc",
+    "ipv4_forwarding":"/proc/sys/net/ipv4/ip_forward",
+    "ipv6_forwarding":"/proc/sys/net/ipv6/conf/all/forwarding",
+}
+values={}
+for label,path in fields.items():
+    try:
+        values[label]=Path(path).read_text().strip()[:256]
+    except OSError:
+        values[label]=None
+report={"schema":1,"scope":"local-network-settings","settings":values,
+        "bbr_available":"bbr" in (values["available_congestion_controls"] or "").split()}
+if sys.argv[1]=="json": print(json.dumps(report,indent=2))
+else:
+    print("Сетевые параметры VPS (без изменения настроек). Это не замер скорости.")
+    for key,value in values.items(): print(key,":",value if value is not None else "н/д")
+    print("BBR доступен среди загруженных алгоритмов:", "да" if report["bbr_available"] else "не подтверждено")
+GOWAVE_NETWORK_REPORT
+}
+
+config_snapshot_tool() {
+  timeout 120 python3 - "$@" <<'GOWAVE_CONFIG_SNAPSHOT'
+from datetime import datetime, timezone
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+ROOT=Path("/var/backups/gowave-config")
+LIMIT=2*1024**2
+MAP={
+    "gowave":{
+        "panel.env":"/opt/gowave/.env","node.env":"/opt/gowave-node/.env",
+        "subpage.env":"/opt/gowave-subpage/.env","subpage.compose.yml":"/opt/gowave-subpage/docker-compose.yml",
+        "panel.service":"/etc/systemd/system/gowave.service",
+        "panel-hardening.conf":"/etc/systemd/system/gowave.service.d/90-unprivileged.conf",
+        "node.service":"/etc/systemd/system/gowave-node.service",
+        "node-firewall.conf":"/etc/systemd/system/gowave-node.service.d/90-gowave-loopback.conf",
+        "update.service":"/etc/systemd/system/gowave-update.service","update.path":"/etc/systemd/system/gowave-update.path",
+        "nginx-main.conf":"/etc/nginx/nginx.conf","nginx-panel.conf":"/etc/nginx/conf.d/gowave.conf",
+        "nginx-stream.conf":"/etc/nginx/gowave-stream.conf",
+    },
+    "3xui":{
+        "panel.env":"/etc/default/x-ui","panel.service":"/etc/systemd/system/x-ui.service",
+        "nginx-main.conf":"/etc/nginx/nginx.conf","nginx-panel.conf":"/etc/nginx/conf.d/gowave-xui-https.conf",
+        "nginx-stream.conf":"/etc/nginx/gowave-xui-stream.conf",
+        "renew.service":"/etc/systemd/system/gowave-xui-certbot.service",
+        "renew.timer":"/etc/systemd/system/gowave-xui-certbot.timer",
+    },
+}
+CERTROOT={"gowave":Path("/etc/letsencrypt"),"3xui":Path("/var/lib/gowave-xui-https/config")}
+
+def directory(path,private=True):
+    s=path.lstat()
+    if path.resolve()!=path or not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&(0o077 if private else 0o022):
+        raise ValueError("unsafe directory")
+
+def safe_read(path,private=False):
+    if path.resolve(strict=True)!=path:
+        raise ValueError("unexpected symlink")
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
+        info=os.fstat(f.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or info.st_mode&(0o077 if private else 0o022)
+                or not 1<=info.st_size<=LIMIT):
+            raise ValueError("unsafe file")
+        data=f.read(LIMIT+1)
+        if len(data)!=info.st_size: raise ValueError("changed file")
+    return data
+
+def save(folder,name,data):
+    with (folder/name).open("xb") as f:
+        f.write(data)
+    return {"name":name,"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()}
+
+def check_pair(cert,key):
+    # Compare public keys only; never print any key content.
+    commands=(["openssl","x509","-in",str(cert),"-pubkey","-noout"],
+              ["openssl","pkey","-in",str(key),"-pubout"])
+    outputs=[subprocess.run(args,check=True,capture_output=True,timeout=5).stdout for args in commands]
+    if not outputs[0] or outputs[0]!=outputs[1]: raise ValueError("certificate mismatch")
+
+def snapshot(kind):
+    files=MAP[kind]
+    directory(ROOT.parent,False)
+    ROOT.mkdir(mode=0o700,exist_ok=True)
+    directory(ROOT)
+    if shutil.disk_usage(ROOT).free<64*1024**2: raise ValueError("low disk")
+    with tempfile.TemporaryDirectory(prefix=".staging-",dir=ROOT) as temp:
+        folder=Path(temp)
+        records=[]; missing=[]
+        for label,source in files.items():
+            path=Path(source)
+            if not path.exists() and not path.is_symlink():
+                missing.append(label); continue
+            data=safe_read(path)
+            records.append({**save(folder,label,data),"source":source})
+        if "panel.service" in missing or (kind=="gowave" and "panel.env" in missing):
+            raise ValueError("missing managed configuration")
+        if "nginx-panel.conf" not in missing:
+            data=(folder/"nginx-panel.conf").read_text()
+            certs=re.findall(r"^[ \t]*ssl_certificate[ \t]+([^;\s]+);[ \t]*$",data,re.M)
+            keys=re.findall(r"^[ \t]*ssl_certificate_key[ \t]+([^;\s]+);[ \t]*$",data,re.M)
+            certroot=CERTROOT[kind]
+            def lineages(values,leaf):
+                result=set()
+                for value in values:
+                    path=Path(value); lineage=path.parent.name
+                    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}",lineage) or path!=certroot/"live"/lineage/leaf:
+                        raise ValueError("unrecognised certificate path")
+                    result.add(lineage)
+                return result
+            names=lineages(certs,"fullchain.pem")
+            if names!=lineages(keys,"privkey.pem") or not 1<=len(names)<=4:
+                raise ValueError("certificate paths incomplete")
+            for idx,lineage in enumerate(sorted(names),1):
+                for code,leaf in (("cert","fullchain"),("key","privkey")):
+                    live=certroot/"live"/lineage/(leaf+".pem")
+                    resolved=live.resolve(strict=True)
+                    if resolved.parent!=certroot/"archive"/lineage or not re.fullmatch(leaf+r"[0-9]+\.pem",resolved.name):
+                        raise ValueError("unexpected certificate target")
+                    label=f"tls-{idx}-{code}.pem"
+                    records.append({**save(folder,label,safe_read(resolved)),"source":str(live)})
+                check_pair(folder/f"tls-{idx}-cert.pem",folder/f"tls-{idx}-key.pem")
+        manifest={"schema":1,"kind":kind,"files":records,"missing":missing}
+        raw=json.dumps(manifest,ensure_ascii=False,indent=2).encode()
+        save(folder,"manifest.json",raw)
+        save(folder,"manifest.sha256",(hashlib.sha256(raw).hexdigest()+"\n").encode())
+        verify(folder,staging=True)
+        name="config-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+secrets.token_hex(4)
+        final=ROOT/name
+        os.rename(folder,final)
+    print("Снимок конфигурации сохранён:",final)
+    print("Содержит секреты и может содержать TLS-ключи. Не публикуйте. База и ACME-аккаунт не входят.")
+
+def verify(folder,staging=False):
+    if folder.parent!=ROOT or (not staging and not re.fullmatch(r"config-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}",folder.name)):
+        raise ValueError("unexpected snapshot path")
+    directory(ROOT);directory(folder)
+    raw=safe_read(folder/"manifest.json",True)
+    if safe_read(folder/"manifest.sha256",True)!=(hashlib.sha256(raw).hexdigest()+"\n").encode():
+        raise ValueError("manifest checksum")
+    m=json.loads(raw)
+    if m["schema"]!=1 or m["kind"] not in MAP or not 1<=len(m["files"])<=40:
+        raise ValueError("manifest format")
+    seen=set()
+    for r in m["files"]:
+        name=r["name"]
+        if (name not in MAP[m["kind"]] and not re.fullmatch(r"tls-[1-4]-(cert|key)\.pem",name)) or name in seen:
+            raise ValueError("unexpected entry")
+        seen.add(name)
+        data=safe_read(folder/name,True)
+        if len(data)!=r["bytes"] or hashlib.sha256(data).hexdigest()!=r["sha256"]:
+            raise ValueError("file checksum")
+    if {p.name for p in folder.iterdir()}!=seen|{"manifest.json","manifest.sha256"}:
+        raise ValueError("unexpected snapshot contents")
+    if "panel.service" not in seen or (m["kind"]=="gowave" and "panel.env" not in seen):
+        raise ValueError("incomplete snapshot")
+    for idx in range(1,5):
+        cert,key=f"tls-{idx}-cert.pem",f"tls-{idx}-key.pem"
+        if (cert in seen)!=(key in seen): raise ValueError("incomplete TLS pair")
+        if cert in seen: check_pair(folder/cert,folder/key)
+    if not staging: print("Снимок конфигурации: SHA-256 и пары TLS проверены. Рабочие файлы не изменены.")
+
+try:
+    os.umask(0o077)
+    if sys.argv[1]=="create": snapshot(sys.argv[2])
+    else: verify(Path(sys.argv[2]))
+except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
+    print("Снимок конфигурации не создан или не прошёл проверку. Проверьте права, место и управляемые файлы.",file=sys.stderr)
+    sys.exit(1)
+GOWAVE_CONFIG_SNAPSHOT
+}
+
+restart_managed_panel() {
+  local kind=$1 unit answer
+  [[ -t 0 && -t 1 ]] || die 'Перезапуск требует интерактивного SSH.'
+  case "$kind" in gowave) unit=gowave.service ;; 3xui) unit=x-ui.service ;; *) die 'Не распознана единственная управляемая панель.' ;; esac
+  printf 'Будет перезапущена только %s. Возможен краткий перерыв работы и подключений.\n' "$unit"
+  read -r -p 'Введите RESTART PANEL: ' answer || return 0
+  [[ $answer == 'RESTART PANEL' ]] || { printf 'Отменено.\n'; return 0; }
+  lock_installer
+  [[ $(managed_panel_kind) == "$kind" ]] || die 'Установка изменилась. Перезапуск отменён.'
+  systemctl restart "$unit" || die 'Службу не удалось перезапустить.'
+  systemctl is-active --quiet "$unit" || die 'После перезапуска служба не активна. Проверьте диагностику.'
+  printf 'Служба активна. Для полной проверки выполните диагностику панели; это не подтверждает VPN-трафик.\n'
 }
 
 migration_check_3xui() {
@@ -1578,6 +1845,8 @@ manage_existing_panel() {
     else
       printf '%s\n' '  6. Проверка TLS' '  7. Предпросмотр ремонта' '  8. Проверить копию перед переносом в GoWave'
     fi
+    printf '%s\n' '  9. Список резервных копий' ' 10. Снимок конфигурации и TLS' \
+      ' 11. Проверить снимок конфигурации' ' 12. Сетевые параметры VPS' ' 13. Перезапустить панель'
     printf '%s\n' '  0. Выход (установка не выполняется)'
     read -r -p 'Выберите [0]: ' choice || return 0
     option='' target=''
@@ -1598,12 +1867,17 @@ manage_existing_panel() {
         fi
         option=--repair-plan-3xui ;;
       8) if [[ $kind == 3xui ]]; then option=--migration-check-3xui; else continue; fi ;;
+      9) option=--backup-list ;;
+      10) option=--snapshot-config ;;
+      11) option=--verify-config-snapshot ;;
+      12) option=--network-report ;;
+      13) option=--restart-panel ;;
       *) printf 'Выберите номер из меню.\n'; continue ;;
     esac
     if [[ $kind == 3xui && $option =~ ^--(status|backup|verify-backup|prepare-restore)$ ]]; then
       option="$option-3xui"
     fi
-    if [[ $option == --verify-backup* || $option == --prepare-restore* || $option == --migration-check-3xui ]]; then
+    if [[ $option == --verify-backup* || $option == --prepare-restore* || $option == --migration-check-3xui || $option == --verify-config-snapshot ]]; then
       read -r -p 'Путь к копии (пусто — отменить): ' target || return 0
       [[ -n $target ]] || continue
       bash "$script" "$option" "$target" || printf 'Проверка или операция завершилась ошибкой; см. вывод выше.\n' >&2
@@ -1626,6 +1900,36 @@ case "${1:-}" in
     [[ $# -eq 1 ]] || die 'Лишние аргументы.'
     (( EUID == 0 )) || die 'Запустите --manage с sudo.'
     manage_existing_panel "$(managed_panel_kind)"
+    exit 0 ;;
+  --backup-list)
+    [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die 'Используйте --backup-list [--json].'
+    (( EUID == 0 )) || die 'Запустите --backup-list с sudo.'
+    if [[ $# -eq 2 ]]; then backup_catalog json; else backup_catalog text; fi
+    exit 0 ;;
+  --snapshot-config|--verify-config-snapshot)
+    (( EUID == 0 )) || die "Запустите $1 с sudo."
+    for cmd in python3 timeout openssl; do command -v "$cmd" >/dev/null || die "Не найдена команда $cmd."; done
+    if [[ $1 == --snapshot-config ]]; then
+      [[ $# -eq 1 ]] || die 'Лишние аргументы.'
+      kind=$(managed_panel_kind)
+      [[ $kind == gowave || $kind == 3xui ]] || die 'Не распознана единственная управляемая панель.'
+      command -v flock >/dev/null || die 'Не найдена команда flock.'
+      lock_installer
+      config_snapshot_tool create "$kind"
+    else
+      [[ $# -eq 2 ]] || die 'Укажите каталог снимка.'
+      config_snapshot_tool verify "$2"
+    fi
+    exit 0 ;;
+  --network-report)
+    [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die 'Используйте --network-report [--json].'
+    if [[ $# -eq 2 ]]; then network_report json; else network_report text; fi
+    exit 0 ;;
+  --restart-panel)
+    [[ $# -eq 1 ]] || die 'Лишние аргументы.'
+    (( EUID == 0 )) || die 'Запустите --restart-panel с sudo.'
+    for cmd in systemctl flock stat install; do command -v "$cmd" >/dev/null || die "Не найдена команда $cmd."; done
+    restart_managed_panel "$(managed_panel_kind)"
     exit 0 ;;
   --audit-gowave)
     [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die 'Используйте --audit-gowave [--json].'

@@ -6,6 +6,15 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-22 · Снимки конфигурации и обслуживание / Configuration snapshots and operations
+
+- Добавлен `--backup-list [--json]`: список локальных копий и наличие метаданных.
+- `--snapshot-config` и `--verify-config-snapshot DIR`: приватный снимок управляемых конфигов, unit-файлов и TLS-пар, системные файлы не подменяются. Базы и ACME-аккаунт сохраняются отдельно. SHA-256 и пары ключей проверяются; снимок содержит секреты.
+- `--network-report [--json]`: текущий TCP congestion control, загруженные алгоритмы, qdisc, IPv4/IPv6 forwarding; изменений параметров нет.
+- `--restart-panel`: перезапуск только распознанной панели с подтверждением. Не трогает прочие службы.
+- Команды добавлены в меню. Самостоятельная реализация без загрузки сторонних установщиков.
+- Tests: isolated config and TLS snapshots with private permissions; rejected tampering and symlink escape; catalog, real local network snapshot and mocked confirmed/cancelled service restart. All public offline suites passed; no live VPS change.
+
 ## 2026-12-22 · Сравнение с GoWave / Upstream parity
 
 - Добавлен отдельный вариант GoWave Preview dev-644e7af (оригинальная экспериментальная сборка); стабильная v1.5.0 остаётся по умолчанию. Снимок включает официальные изменения интерфейса, доставки OAuth callback и фоновых задач, без копирования backend в private-модуль. Исходный код и лицензия приложены к [снимку](https://github.com/bantly56/gowave-pro-installer/releases/tag/gowave-preview-644e7af).

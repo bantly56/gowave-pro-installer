@@ -432,3 +432,72 @@ with tempfile.TemporaryDirectory(prefix="xui-migration-") as directory:
     digest.write_text("0"*64+"\n")
     report=check(False); assert not report["checked"] and report["blockers"]=={"backup-or-schema-not-verified":1},report
 print("PASS: migration preflight verified immutable backup, protocol and client blockers, duplicate warnings, tampered hash and redaction.")
+
+# Configuration snapshot includes only known managed files and matching TLS
+# pairs, with separate integrity manifest. No live paths or real secrets.
+with tempfile.TemporaryDirectory(prefix="config-snapshot-fixture-") as directory:
+    fixture=Path(directory)
+    rootdir=fixture/"backups"; rootdir.mkdir(mode=0o700)
+    panel=fixture/"x-ui.service"; panel.write_text("fixture unit\n")
+    nx=fixture/"managed-nginx.conf"
+    certroot=fixture/"certbot"; lineage="fixture.example"
+    archive=certroot/"archive"/lineage; archive.mkdir(parents=True)
+    live=certroot/"live"/lineage; live.mkdir(parents=True)
+    cert=archive/"fullchain1.pem"; key=archive/"privkey1.pem"
+    subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=fixture.example",
+                    "-days","30","-keyout",str(key),"-out",str(cert)],check=True,capture_output=True,timeout=10)
+    (live/"fullchain.pem").symlink_to(cert); (live/"privkey.pem").symlink_to(key)
+    nx.write_text(f"    ssl_certificate {live}/fullchain.pem;\n    ssl_certificate_key {live}/privkey.pem;\n")
+    body=script.split("<<'GOWAVE_CONFIG_SNAPSHOT'\n",1)[1].split("\nGOWAVE_CONFIG_SNAPSHOT",1)[0]
+    # Replace paths only in the isolated fixture, not in the delivered file.
+    body=body.replace('Path("/var/backups/gowave-config")',f'Path({str(rootdir/"gowave-config")!r})')
+    body=body.replace('"/etc/systemd/system/x-ui.service"',repr(str(panel)))
+    body=body.replace('"/etc/nginx/conf.d/gowave-xui-https.conf"',repr(str(nx)))
+    body=body.replace('Path("/var/lib/gowave-xui-https/config")',f'Path({str(certroot)!r})')
+    body=body.replace('s.st_uid!=0',f's.st_uid!={os.getuid()}').replace('info.st_uid!=0',f'info.st_uid!={os.getuid()}')
+    # Move all other whitelisted production paths away from the test host.
+    import re
+    body=re.sub(r'"(/(?:etc|opt)/[^"\n]+)"',lambda m:repr(str(fixture/"absent"/m.group(1).lstrip("/"))),body)
+    def run_snapshot(*args,ok=True):
+        return execute([sys.executable,"-c",body,*map(str,args)],ok=ok)
+    source_digests=[hashlib.sha256(f.read_bytes()).hexdigest() for f in (panel,nx,cert,key)]
+    output=run_snapshot("create","3xui")
+    snapshots=list((rootdir/"gowave-config").glob("config-*"))
+    assert len(snapshots)==1 and "Приват" not in output
+    bundle=snapshots[0]
+    assert bundle.stat().st_mode&0o777==0o700
+    assert (bundle/"tls-1-key.pem").stat().st_mode&0o777==0o600
+    assert (bundle/"tls-1-key.pem").read_bytes()==key.read_bytes()
+    assert "SHA-256" in run_snapshot("verify",bundle)
+    assert source_digests==[hashlib.sha256(f.read_bytes()).hexdigest() for f in (panel,nx,cert,key)]
+    (bundle/"tls-1-key.pem").write_bytes(b"tamper")
+    run_snapshot("verify",bundle,ok=False)
+    (live/"privkey.pem").unlink(); (live/"privkey.pem").symlink_to(panel)
+    run_snapshot("create","3xui",ok=False)
+    assert len(list((rootdir/"gowave-config").glob("config-*")))==1
+    # Backup catalog finds the private snapshot, flags incomplete or unsafe files.
+    catalog=script.split("<<'GOWAVE_BACKUP_LIST'\n",1)[1].split("\nGOWAVE_BACKUP_LIST",1)[0]
+    for name in ("gowave-pro","gowave-3xui","gowave-config"):
+        catalog=catalog.replace(f'Path("/var/backups/{name}")',f'Path({str(rootdir/name)!r})')
+    catalog=catalog.replace("info.st_uid==0",f"info.st_uid=={os.getuid()}")
+    report=json.loads(execute([sys.executable,"-c",catalog,"json"]))
+    assert len(report["backups"])==1 and report["backups"][0]["kind"]=="config"
+    assert "metadata_present" in report["backups"][0]
+    # Catalog reports presence, never asserts integrity of a corrupted snapshot.
+    assert "tls-1-key" not in json.dumps(report)
+print("PASS: config/TLS snapshot, private modes, verified key pair, tampering, symlink escape, read-only catalog.")
+
+network=json.loads(execute(["bash",str(root/"gowave-pro.sh"),"--network-report","--json"]))
+assert network["scope"]=="local-network-settings" and "tcp_congestion_control" in network["settings"]
+print("PASS: real CLI network snapshot produces no changes.")
+
+# Restart is opt-in and limited to the exact managed service.
+restart=script[script.index("restart_managed_panel() {"):script.index("migration_check_3xui() {")]
+restart=restart.replace('[[ -t 0 && -t 1 ]]','true')
+harness="set -euo pipefail\ndie(){ exit 1; }; lock_installer(){ :; }; managed_panel_kind(){ echo 3xui; }; systemctl(){ echo CALL:$*; };\n"+restart
+for text_input,expected in (("no\n",[]),("RESTART PANEL\n",["CALL:restart x-ui.service","CALL:is-active --quiet x-ui.service"])):
+    p=subprocess.run(["bash","-c",harness+"\nrestart_managed_panel 3xui"],text=True,input=text_input,capture_output=True,timeout=5)
+    assert p.returncode==0 and [s for s in p.stdout.splitlines() if s.startswith("CALL:")]==expected,p
+p=subprocess.run(["bash","-c",harness+"\nrestart_managed_panel gowave"],text=True,input="RESTART PANEL\n",capture_output=True,timeout=5)
+assert p.returncode!=0 and "CALL:" not in p.stdout,p
+print("PASS: explicit restart confirmation, exact service, changed installation refused.")

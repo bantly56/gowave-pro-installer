@@ -171,3 +171,10 @@
 - GoWave Preview: оригинальный dev-644e7af, отдельный явный выбор, проверенные файлы и соответствующий исходный код доступны в релизе. / Unmodified, explicitly selected preview snapshot with corresponding source.
 
 Полный обзор: [UPSTREAM_PARITY.md](UPSTREAM_PARITY.md).
+
+## Дополнительное обслуживание / Extended maintenance
+
+- `backup_catalog()`: безопасный список приватных копий и размеров, без чтения содержимого баз. / Lists private backup metadata without reading database content.
+- `config_snapshot_tool()`: копирует только ожидаемые управляемые файлы и разрешённые пары Certbot; проверяет SHA-256, права и соответствие ключа сертификату; автоматического восстановления нет. / Copies only explicit managed files and verified Certbot pairs into a root-only snapshot, validates hashes and TLS pairs; no live restore.
+- `network_report()`: read-only сетевые параметры Linux без системной оптимизации. / Local network settings, no tuning applied.
+- `restart_managed_panel()`: блокировка, явное подтверждение и перезапуск единственной распознанной панели, проверка службы. / Explicitly confirmed restart of the recognized panel only.
