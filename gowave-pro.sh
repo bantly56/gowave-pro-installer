@@ -331,6 +331,132 @@ except (OSError, ValueError, KeyError):
 GOWAVE_CERTIFICATE
 }
 
+# Inspect the actual TLS handshakes of managed 3x-ui HTTP vhosts.
+# The VPN hostname is tested at the Nginx TLS backend, NOT as REALITY traffic.
+xui_tls_report() {
+  timeout 25 python3 - "$1" <<'GOWAVE_XUI_TLS'
+import json
+import os
+import re
+import socket
+import ssl
+import stat
+import sys
+import time
+
+HTTP = "/etc/nginx/conf.d/gowave-xui-https.conf"
+STREAM = "/etc/nginx/gowave-xui-stream.conf"
+LIMIT = 128 * 1024
+CHECKS = {}
+MODE = "unknown"
+
+
+def read_config(path):
+    # Reject symlinks, special files, oversized or non-root-writable inputs.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or not 1 <= info.st_size <= LIMIT:
+            raise ValueError("unsafe config")
+        data = f.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError("oversized config")
+    return data.decode("utf-8")
+
+
+def domain(name):
+    labels = name.split(".")
+    return len(name) <= 253 and len(labels) >= 2 and all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in labels
+    ) and not labels[-1].isdigit()
+
+
+def targets(http, stream):
+    gateway = stream is not None
+    address = "127.0.0.1:18444" if gateway else "443"
+    names = []
+    # Only the installer-generated vhost shape is recognised. Unknown
+    # layouts fail rather than guessing which hostname or port to probe.
+    for block in re.findall(r"^server \{\n(.*?)^\}", http, re.M | re.S):
+        listens = re.findall(r"^[ \t]+listen[ \t]+([^;\n]+);[ \t]*$", block, re.M)
+        tls = [line.split() for line in listens if "ssl" in line.split()]
+        if not tls:
+            continue
+        if len(listens) != 1 or len(tls) != 1 or tls[0][0] != address:
+            raise ValueError("unexpected listener")
+        if "default_server" in tls[0]:
+            if "ssl_reject_handshake on;" not in block:
+                raise ValueError("unexpected default")
+            continue
+        host = re.findall(r"^[ \t]+server_name[ \t]+([^;\n]+);[ \t]*$", block, re.M)
+        if len(host) != 1 or not domain(host[0]) or host[0] in names:
+            raise ValueError("unexpected server name")
+        names.append(host[0])
+    if len(names) != (2 if gateway else 1):
+        raise ValueError("unexpected hostname count")
+    if not gateway:
+        return "https", [("panel-public-tls", names[0], 443, False)]
+
+    if "# GoWave Pro dedicated 3x-ui TLS ingress" not in stream or "map $ssl_preread_server_name $gowave_xui_tls_upstream {" not in stream:
+        raise ValueError("unexpected stream")
+    routes = re.findall(r"^[ \t]+([^\s;]+)[ \t]+127\.0\.0\.1:(18444|18443);[ \t]*$", stream, re.M)
+    if len(routes) != 2 or set(routes) != {(names[0], "18444"), (names[1], "18443")}:
+        raise ValueError("unexpected routes")
+    return "https-gateway", [
+        ("panel-public-tls", names[0], 443, False),
+        ("panel-backend-tls", names[0], 18444, False),
+        ("vpn-backend-tls", names[1], 18444, True),
+    ]
+
+
+def probe(name, port, require_h2):
+    # A numeric loopback address prevents DNS, HTTP proxies and external traffic.
+    try:
+        ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        if require_h2:
+            ctx.set_alpn_protocols(["h2"])
+        with socket.create_connection(("127.0.0.1", port), timeout=4) as conn:
+            with ctx.wrap_socket(conn, server_hostname=name) as tls:
+                expires = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"])
+                if expires <= time.time() + 14 * 86400:
+                    return "expires-within-14-days"
+                if require_h2 and tls.selected_alpn_protocol() != "h2":
+                    return "http2-not-negotiated"
+                return "ok"
+    except ssl.SSLCertVerificationError:
+        return "certificate-verification-failed"
+    except (OSError, ValueError, KeyError):
+        return "handshake-failed"
+
+
+try:
+    http = read_config(HTTP)
+    try:
+        stream = read_config(STREAM)
+    except FileNotFoundError:
+        stream = None
+    MODE, checks = targets(http, stream)
+    CHECKS["managed-config"] = "ok"
+    for role, name, port, require_h2 in checks:
+        CHECKS[role] = probe(name, port, require_h2)
+except (OSError, UnicodeError, ValueError):
+    CHECKS["managed-config"] = "missing-or-unrecognised"
+
+report = {"schema": 1, "scope": "local-tls", "panel": "3x-ui", "mode": MODE, "checks": CHECKS}
+if sys.argv[1] == "json":
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+else:
+    print("3x-ui: локальная TLS-диагностика. Не проверяет DNS, доступ извне или VPN-трафик.")
+    print("В режиме шлюза VPN TLS проверяется на внутреннем Nginx, а не через REALITY.")
+    for role, result in CHECKS.items():
+        print(f"{'OK' if result == 'ok' else 'FAIL':5} {role:24} {result}")
+    if MODE == "unknown":
+        print("Управляемый HTTPS не распознан: возможен режим SSH или незавершённая установка.")
+sys.exit(0 if CHECKS and all(v == "ok" for v in CHECKS.values()) else 1)
+GOWAVE_XUI_TLS
+}
+
 status_renew_timer() {
   systemctl is-active --quiet certbot.timer ||
     systemctl is-active --quiet certbot-renew.timer
@@ -1199,6 +1325,7 @@ GoWave Pro: панель, локальная нода и подписки за N
   sudo bash gowave-pro.sh --test-renewal  Пробное продление только сертификата GoWave
   sudo bash gowave-pro.sh --status [--json]  Локальная диагностика GoWave
   sudo bash gowave-pro.sh --status-3xui [--json]  Локальная диагностика 3x-ui
+  sudo bash gowave-pro.sh --tls-3xui [--json]  Проверка реально отдаваемых TLS-сертификатов 3x-ui
   sudo bash gowave-pro.sh --install-xray-editor  Установка локального редактора Xray
   sudo bash gowave-pro.sh --repair-plan-3xui [--json]  Предпросмотр ремонта 3x-ui без изменений
   sudo bash gowave-pro.sh --backup-3xui              Согласованная копия базы SQLite 3x-ui
@@ -1282,6 +1409,14 @@ case "${1:-}" in
     trap 'exit 130' INT
     trap 'exit 143' TERM
     run_packaged_3xui "$module_action" "$@"
+    exit 0 ;;
+  --tls-3xui)
+    [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die 'Используйте --tls-3xui [--json].'
+    (( EUID == 0 )) || die 'Запустите --tls-3xui с sudo.'
+    for cmd in python3 timeout; do
+      command -v "$cmd" >/dev/null || die "Не найдена команда $cmd."
+    done
+    if [[ $# -eq 2 ]]; then xui_tls_report json; else xui_tls_report text; fi
     exit 0 ;;
   --status-3xui|--repair-plan-3xui)
     [[ $# -eq 1 || ( $# -eq 2 && $2 == --json ) ]] || die "Используйте $1 [--json]."

@@ -6,6 +6,12 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-22 · TLS-диагностика 3x-ui / 3x-ui TLS diagnostics
+
+- `--tls-3xui [--json]`: проверка сертификатов, реально отдаваемых управляемым Nginx, включая цепочку доверия, имя и запас срока больше 14 дней. Команда не требует доступа к GitHub и не меняет конфигурацию.
+- В режиме HTTPS-шлюза отдельно проверяются TCP 443 для панели и внутренний TLS 18444 для обоих доменов, включая HTTP/2 VPN-бэкенда. Это не тест подключения через REALITY, DNS или внешней сети. Не выводятся домены, пути панели, подписки или пароли.
+- Tests: real loopback TLS handshakes in legacy and gateway fixtures; rejected untrusted, wrong-name and expiring certificates, missing HTTP/2, bad stream routes and unsafe or missing configs. No live VPS change. All public offline suites passed.
+
 ## 2026-12-22 · Автономное обслуживание 3x-ui / Offline 3x-ui maintenance
 
 - Проверенный модуль сохраняется в приватном кэше VPS; после первого успешного скачивания диагностика, предпросмотр ремонта, копирование и проверка резервных копий больше не зависят от доступности GitHub, пока используется та же закреплённая версия.

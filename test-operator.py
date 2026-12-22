@@ -233,3 +233,125 @@ sim=json.loads(execute([sys.executable,"-c",fixture_env+resource_body,"json"]))
 assert "available-memory-below-128-mib" in sim["warnings"] and "load-at-or-above-logical-cpus" in sim["warnings"]
 assert all(k+"-disk-below-512-mib" in sim["warnings"] and k+"-free-inodes-below-1000" in sim["warnings"] for k in ("root","var","opt"))
 print("PASS: resource warnings on simulated small VPS without modifying or failing it.")
+
+# Exercise the new 3x-ui TLS CLI with the two supported managed config shapes.
+# Only substitute fixture paths, owner UID and loopback ports; no live service.
+with tempfile.TemporaryDirectory(prefix="xui-tls-fixture-") as directory:
+    fixture=Path(directory)
+    http=fixture/"managed-http.conf"
+    stream=fixture/"managed-stream.conf"
+    admin="panel.fixture.example"
+    vpn="vpn.fixture.example"
+    def config(gateway=True):
+        addr="127.0.0.1:18444" if gateway else "443"
+        http.write_text(f"""server {{
+    listen 80;
+    server_name {admin};
+    location / {{ return 404; }}
+}}
+server {{
+    listen {addr} ssl default_server;
+    ssl_reject_handshake on;
+}}
+server {{
+    listen {addr} ssl;
+    server_name {admin};
+    ssl_certificate /ignored/fullchain.pem;
+    location ^~ /PRIVATE_PANEL_VALUE/ {{
+        proxy_pass http://127.0.0.1:17890;
+    }}
+}}
+"""+(f"""server {{
+    listen 80;
+    server_name {vpn};
+}}
+server {{
+    listen {addr} ssl http2;
+    server_name {vpn};
+    ssl_certificate /ignored/fullchain.pem;
+    location / {{ return 404; }}
+}}
+""" if gateway else ""))
+        if gateway:
+            stream.write_text(f"""# GoWave Pro dedicated 3x-ui TLS ingress
+stream {{
+    map $ssl_preread_server_name $gowave_xui_tls_upstream {{
+        default "";
+        {admin} 127.0.0.1:18444;
+        {vpn} 127.0.0.1:18443;
+    }}
+}}
+""")
+        else:
+            stream.unlink(missing_ok=True)
+    def cert(days,names):
+        key=fixture/"key.pem"
+        pem=fixture/"cert.pem"
+        subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes",
+                        "-subj",f"/CN={names[0]}","-addext","subjectAltName="+",".join("DNS:"+n for n in names),
+                        "-days",str(days),"-keyout",str(key),"-out",str(pem)],
+                        check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+        return key,pem
+    def invoke(ports, pem, trust=True, success=True):
+        # Use the actual public command dispatcher.
+        source=script.replace('HTTP = "/etc/nginx/conf.d/gowave-xui-https.conf"',f'HTTP = {str(http)!r}')
+        source=source.replace('STREAM = "/etc/nginx/gowave-xui-stream.conf"',f'STREAM = {str(stream)!r}')
+        source=source.replace('info.st_uid != 0',f'info.st_uid != {os.getuid()}')
+        source=source.replace('socket.create_connection(("127.0.0.1", port), timeout=4)',
+                              f'socket.create_connection(("127.0.0.1", {ports!r}[port]), timeout=4)')
+        source=source.replace("(( EUID == 0 )) || die 'Запустите --tls-3xui с sudo.'","true")
+        path=fixture/"installer.sh"
+        path.write_text(source)
+        env=dict(os.environ)
+        if trust: env["SSL_CERT_FILE"]=str(pem)
+        else: env.pop("SSL_CERT_FILE",None)
+        result=execute(["bash",str(path),"--tls-3xui","--json"],ok=success,env=env)
+        assert not any(v in result for v in (admin,vpn,"PRIVATE_PANEL_VALUE","/ignored/")),result
+        return json.loads(result)["checks"]
+    def run_tls(gateway, days, names, protocol, trust=True, success=True):
+        config(gateway)
+        key,pem=cert(days,names)
+        context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(pem,key)
+        if protocol: context.set_alpn_protocols(["h2"])
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0)); sock.listen(4); sock.settimeout(8)
+            port=sock.getsockname()[1]
+            def serve():
+                for _ in range(3 if gateway else 1):
+                    try:
+                        client,_=sock.accept()
+                        with client:
+                            with context.wrap_socket(client,server_side=True): pass
+                    except (OSError, ssl.SSLError):
+                        pass
+            thread=threading.Thread(target=serve,daemon=True); thread.start()
+            checks=invoke({443:port,18444:port},pem,trust,success)
+            thread.join(timeout=9)
+            assert not thread.is_alive()
+        return checks
+    ok=run_tls(True,30,[admin,vpn],True)
+    assert len(ok)==4 and all(v=="ok" for v in ok.values()),ok
+    assert run_tls(False,30,[admin],False)=={"managed-config":"ok","panel-public-tls":"ok"}
+    bad=run_tls(True,30,[admin],True,success=False)
+    assert bad["vpn-backend-tls"]=="certificate-verification-failed" and bad["panel-public-tls"]=="ok"
+    bad=run_tls(True,7,[admin,vpn],True,success=False)
+    assert bad["panel-public-tls"]=="expires-within-14-days" and bad["vpn-backend-tls"]=="expires-within-14-days"
+    bad=run_tls(True,30,[admin,vpn],False,success=False)
+    assert bad["vpn-backend-tls"]=="http2-not-negotiated" and bad["panel-public-tls"]=="ok"
+    bad=run_tls(False,30,[admin],False,trust=False,success=False)
+    assert bad["panel-public-tls"]=="certificate-verification-failed"
+    pem=fixture/"cert.pem"
+    config()
+    stream.write_text(stream.read_text().replace("18443","18444"))
+    assert invoke({},pem,success=False)=={"managed-config":"missing-or-unrecognised"}
+    config()
+    http.chmod(0o666)
+    assert invoke({},pem,success=False)=={"managed-config":"missing-or-unrecognised"}
+    http.chmod(0o600)
+    http.unlink()
+    assert invoke({},pem,success=False)=={"managed-config":"missing-or-unrecognised"}
+    config()
+    saved=fixture/"saved.conf"; http.rename(saved); http.symlink_to(saved)
+    assert invoke({},pem,success=False)=={"managed-config":"missing-or-unrecognised"}
+print("PASS: real 3x-ui TLS CLI: gateway and legacy, valid/short-lived/wrong-name/untrusted, HTTP/2, bad route, unsafe or missing config, redaction.")
