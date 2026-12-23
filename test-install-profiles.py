@@ -504,3 +504,36 @@ curl(){
     assert subprocess.run(['bash','-c',harness],capture_output=True,env={**os.environ,'ROOT':str(root_dir),'CASE':'good'},timeout=5).returncode!=0
     assert subprocess.run(['python3','-c',patch,str(script_path)],capture_output=True).returncode!=0
 print('PASS: ACME webroot readable under umask 077, probe verifies both hosts, 403 and symlink rejected, probes removed.')
+
+# The service is unprivileged; root's frontend parent must be traversable even
+# with the caller's private umask. Do not chmod arbitrary paths or links.
+with tempfile.TemporaryDirectory() as d:
+    t=Path(d)
+    f=t/'install.sh'
+    f.write_text('    mkdir -p "$INSTALL_DIR/frontend"\n    mkdir -p "$INSTALL_DIR/frontend/dist.new"\n    start_native\n    FRESH_ROLLBACK=false\n')
+    patch=heredoc("GW_FRONTEND_MODE")
+    subprocess.run(['python3','-c',patch,str(f)],check=True)
+    s=f.read_text()
+    assert 'runuser -u gowave -- test -r "$INSTALL_DIR/frontend/dist/index.html"' in s
+    perms=s.split('    start_native\n')[0]
+    root=t/'panel'; root.mkdir()
+    harness=r'''
+set -eu
+umask 077
+die(){ echo "$*" >&2; exit 1; }
+stat(){ if [[ $1 == -c && $2 == '%u' ]]; then echo 0; else command stat "$@"; fi; }
+install(){ if [[ $1 == -d && $2 == -o && $3 == root && $4 == -g && $5 == root ]]; then shift 5; command install -d "$@"; else command install "$@"; fi; }
+'''+perms
+    env={**os.environ,'INSTALL_DIR':str(root)}
+    subprocess.run(['bash','-c',harness],env=env,check=True)
+    for p in (root/'frontend',root/'frontend/dist.new'):
+        assert p.stat().st_mode & 0o777==0o755
+    (root/'frontend').chmod(0o700)
+    subprocess.run(['bash','-c',harness],env=env,check=True)
+    assert (root/'frontend').stat().st_mode & 0o777==0o755
+    (root/'frontend/dist.new').rmdir()
+    (root/'frontend').rmdir()
+    (root/'frontend').symlink_to(t,target_is_directory=True)
+    assert subprocess.run(['bash','-c',harness],env=env,capture_output=True).returncode!=0
+    assert subprocess.run(['python3','-c',patch,str(f)],capture_output=True).returncode!=0
+print('PASS: frontend explicit modes under umask 077, existing mode repaired, symlink rejected, service read check present.')

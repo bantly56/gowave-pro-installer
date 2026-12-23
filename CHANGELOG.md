@@ -8,6 +8,7 @@
 
 ## 2026-12-23 · Проверка HTTP-01 перед выпуском TLS / HTTP-01 precheck
 
+- GoWave: каталог интерфейса теперь явно доступен на чтение пользователю службы, после запуска проверяется доступ к index.html; симлинки отклоняются. / Explicit frontend directory modes and service-account read check.
 - GoWave: права управляемых каталогов ACME выставляются явно, включая запуск из оболочки с `umask 077`. Небезопасные каталоги и симлинки отклоняются.
 - Перед обращением к центру сертификации проверяется выдача временного файла Nginx для обоих доменов через локальный HTTP; файл удаляется после проверки.
 - Offline fixtures: strict umask, both names, HTTP 403, symlink rejection and probe cleanup. External DNS and CA issuance still require a live installation.

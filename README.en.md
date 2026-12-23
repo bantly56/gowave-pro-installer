@@ -17,6 +17,7 @@
 | VLESS + XHTTP + TLS | Subscription hostname | 443/TCP |
 | Trojan + gRPC + TLS | Subscription hostname | 443/TCP |
 
+> GoWave checks frontend readability for its service account, including installations with `umask 077`.
 > GoWave verifies local HTTP-01 responses for both names before requesting a certificate; external DNS and reachability are checked separately.
 
 ## Quick start

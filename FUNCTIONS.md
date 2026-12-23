@@ -6,6 +6,7 @@
 
 ## GoWave: подготовка TLS / TLS setup
 
+- Проверка фронтенда: отдельные каталоги устанавливаются с 0755, затем проверяется чтение index.html от имени gowave. / Explicit frontend directory modes and service-account read check.
 - `gw_prepare_acme_webroot`: выставляет 0755 только для управляемых каталогов ACME, отклоняет симлинки и небезопасных владельцев. / Sets explicit permissions on managed ACME directories only, rejects unsafe owners and symlinks.
 - `gw_probe_http01`: проверяет выдачу временного открытого файла для обоих доменов на локальном Nginx; удаляет пробу и останавливает Certbot при ошибке. / Verifies local HTTP-01 responses for both names, cleans up and stops certificate issuance on failure. Not an external DNS check.
 

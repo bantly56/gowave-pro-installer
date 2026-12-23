@@ -2746,6 +2746,31 @@ if s.count(old) != 1:
     raise SystemExit("Unexpected upstream release downloader; refusing to run")
 p.write_text(s.replace(old, new.rstrip()), encoding="utf-8")
 GW_PIN_RELEASE
+# Make the root-owned public frontend readable by the unprivileged panel
+# service, independent of the installer's private umask.
+python3 - "$tmp/install.sh" <<'GW_FRONTEND_MODE'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+s=p.read_text(encoding="utf-8")
+def replace(old,new):
+    global s
+    if s.count(old)!=1:
+        raise SystemExit("Unexpected upstream frontend layout")
+    s=s.replace(old,new)
+replace('    mkdir -p "$INSTALL_DIR/frontend"', r'''    [ ! -L "$INSTALL_DIR/frontend" ] || die 'Небезопасная ссылка frontend.'
+    if [ -e "$INSTALL_DIR/frontend" ]; then
+        [ -d "$INSTALL_DIR/frontend" ] &&
+            [ "$(stat -c '%u' -- "$INSTALL_DIR/frontend")" = 0 ] ||
+            die 'Небезопасный владелец frontend.'
+    fi
+    install -d -o root -g root -m 0755 "$INSTALL_DIR/frontend"''')
+replace('    mkdir -p "$INSTALL_DIR/frontend/dist.new"',
+        '    install -d -o root -g root -m 0755 "$INSTALL_DIR/frontend/dist.new"')
+replace('    start_native\n    FRESH_ROLLBACK=false',
+        '    start_native\n    if [ "$EXTENDED" = true ]; then\n        runuser -u gowave -- test -r "$INSTALL_DIR/frontend/dist/index.html" || die "Служба не может прочитать интерфейс GoWave."\n    fi\n    FRESH_ROLLBACK=false')
+p.write_text(s,encoding="utf-8")
+GW_FRONTEND_MODE
 # Ubuntu may grant syslog group write access to /var/log. Keep installer
 # logs in a root-controlled parent instead of changing OS permissions.
 python3 - "$tmp/install.sh" <<'GW_PIN_INSTALL_LOG'
