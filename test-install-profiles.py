@@ -462,3 +462,45 @@ with tempfile.TemporaryDirectory() as d:
     assert subprocess.run(["python3", "-c", patch, str(path)],capture_output=True).returncode != 0
     assert script.rindex("GW_PIN_INSTALL_LOG\n") < script.rindex("run_packaged_preflight\n")
 print("PASS: pinned upstream log relocation to private root-controlled path, exact anchors fail closed.")
+
+# Pinned ACME webroot must work under strict umask and fail before certbot
+# on inaccessible HTTP-01 paths. Fixture never touches host /var/www.
+with tempfile.TemporaryDirectory() as d:
+    t=Path(d)
+    script_path=t/'extended.sh'
+    script_path.write_text('extended_configure_nginx() {\n        mkdir -p "$ACME_ROOT"\n    open_firewall\n    run certbot certonly --webroot -w "$ACME_ROOT"\n}\n')
+    patch=heredoc('GW_ACME_WEBROOT')
+    subprocess.run(['python3','-c',patch,str(script_path)],check=True)
+    result=script_path.read_text()
+    subprocess.run(['bash','-n',str(script_path)],check=True)
+    assert 'gw_probe_http01 "${domains[@]}"' in result
+    funcs=result[:result.index('extended_configure_nginx() {')]
+    parent=t/'var/www'; parent.mkdir(parents=True,mode=0o755)
+    funcs=funcs.replace('/var/www',str(parent))
+    # Model root ownership while running the fixture as unprivileged user.
+    harness=r'''
+set -euo pipefail
+umask 077
+ACME_ROOT=$ROOT
+stat(){ if [[ $1 == -c && $2 == '%u:%a' ]]; then printf '0:%s\n' "$(command stat -c '%a' "${@:3}")"; else command stat "$@"; fi; }
+install(){ if [[ $1 == -d && $2 == -o && $3 == root && $4 == -g && $5 == root ]]; then shift 5; command install -d "$@"; else command install "$@"; fi; }
+die(){ echo "$*" >&2; exit 1; }
+curl(){
+  [[ $CASE != fail ]] || return 22
+  local url=${@: -1}; local file="$ROOT/${url#*/.well-known/}"; file="$ROOT/.well-known/${url#*/.well-known/}"
+  [[ $(command stat -c '%a' "$file") == 644 ]] || return 22
+  command cat "$file"
+}
+'''+funcs+'\ngw_prepare_acme_webroot\ngw_probe_http01 panel.example.com sub.example.com\n'
+    root_dir=parent/'gowave-acme'
+    for case, want in [('good',0),('fail',1)]:
+        proc=subprocess.run(['bash','-c',harness],capture_output=True,env={**os.environ,'ROOT':str(root_dir),'CASE':case},timeout=5)
+        assert proc.returncode==want,proc
+        for path in (root_dir,root_dir/'.well-known',root_dir/'.well-known/acme-challenge'):
+            assert path.stat().st_mode & 0o777==0o755
+        assert not list((root_dir/'.well-known/acme-challenge').iterdir())
+    (root_dir/'.well-known/acme-challenge').rmdir()
+    (root_dir/'.well-known/acme-challenge').symlink_to(parent,target_is_directory=True)
+    assert subprocess.run(['bash','-c',harness],capture_output=True,env={**os.environ,'ROOT':str(root_dir),'CASE':'good'},timeout=5).returncode!=0
+    assert subprocess.run(['python3','-c',patch,str(script_path)],capture_output=True).returncode!=0
+print('PASS: ACME webroot readable under umask 077, probe verifies both hosts, 403 and symlink rejected, probes removed.')

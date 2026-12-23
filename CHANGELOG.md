@@ -6,6 +6,12 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-23 · Проверка HTTP-01 перед выпуском TLS / HTTP-01 precheck
+
+- GoWave: права управляемых каталогов ACME выставляются явно, включая запуск из оболочки с `umask 077`. Небезопасные каталоги и симлинки отклоняются.
+- Перед обращением к центру сертификации проверяется выдача временного файла Nginx для обоих доменов через локальный HTTP; файл удаляется после проверки.
+- Offline fixtures: strict umask, both names, HTTP 403, symlink rejection and probe cleanup. External DNS and CA issuance still require a live installation.
+
 ## 2026-12-22 · Снимки конфигурации и обслуживание / Configuration snapshots and operations
 
 - Добавлен `--backup-list [--json]`: список локальных копий и наличие метаданных.

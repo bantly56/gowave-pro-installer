@@ -2654,6 +2654,51 @@ extended_configure_api() {''')
             '    gw_transport_hosts\n    extended_configure_node\n    gw_bind_mihomo_template')
 file.write_text(src, encoding="utf-8")
 GW_PY
+# Explicit public ACME permissions, even when the caller uses umask 077.
+python3 - "$tmp/install-extended.sh" <<'GW_ACME_WEBROOT'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text(encoding="utf-8")
+def replace(old, new):
+    global s
+    if s.count(old) != 1:
+        raise SystemExit("Unexpected upstream ACME layout; refusing to run")
+    s = s.replace(old, new)
+replace('extended_configure_nginx() {', r'''gw_prepare_acme_webroot() {
+    local p meta
+    [[ $ACME_ROOT == /var/www/gowave-acme ]] || die 'Неизвестный каталог ACME.'
+    [[ -d /var/www && ! -L /var/www && $(readlink -f -- /var/www) == /var/www ]] || die 'Небезопасный родитель ACME.'
+    [[ $(stat -c '%u:%a' -- /var/www) =~ ^0:(700|750|755)$ ]] || die 'Небезопасные права родителя ACME.'
+    for p in "$ACME_ROOT" "$ACME_ROOT/.well-known" "$ACME_ROOT/.well-known/acme-challenge"; do
+        [[ ! -L $p ]] || die 'Символическая ссылка в ACME webroot.'
+        if [[ -e $p ]]; then
+            [[ -d $p && $(readlink -f -- "$p") == "$p" && $(stat -c '%u:%a' -- "$p") =~ ^0:(700|750|755)$ ]] || die 'Небезопасный существующий каталог ACME.'
+        fi
+        install -d -o root -g root -m 0755 -- "$p" || die 'Не удалось подготовить ACME webroot.'
+    done
+}
+
+gw_probe_http01() (
+    local probe token host body
+    probe=$(mktemp -- "$ACME_ROOT/.well-known/acme-challenge/gowave-pro-check.XXXXXXXX") || exit 1
+    trap 'rm -f -- "$probe"' EXIT
+    token="gowave-pro-http01-${probe##*.}"
+    printf '%s' "$token" >"$probe" && chmod 0644 "$probe" || exit 1
+    for host in "$@"; do
+        body=$(curl -q --noproxy '*' --proto '=http' --connect-timeout 3 --max-time 8 -fsS --resolve "$host:80:127.0.0.1" "http://$host/.well-known/acme-challenge/${probe##*/}") || exit 1
+        [[ $body == "$token" ]] || exit 1
+    done
+)
+
+extended_configure_nginx() {''')
+replace('        mkdir -p "$ACME_ROOT"', '        gw_prepare_acme_webroot')
+replace('    open_firewall\n    run certbot certonly --webroot', """    open_firewall
+    gw_prepare_acme_webroot
+    gw_probe_http01 "${domains[@]}" || die 'Локальная HTTP-01 проверка не пройдена. Certbot не запущен.'
+    run certbot certonly --webroot""")
+p.write_text(s, encoding="utf-8")
+GW_ACME_WEBROOT
 bash -n "$tmp/install-extended.sh"
 python3 - "$tmp/install.sh" "$GW_PRO_RESOURCE_PROFILE" <<'GW_RESOURCE_PROFILE'
 from pathlib import Path

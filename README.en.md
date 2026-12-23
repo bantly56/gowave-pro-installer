@@ -17,6 +17,8 @@
 | VLESS + XHTTP + TLS | Subscription hostname | 443/TCP |
 | Trojan + gRPC + TLS | Subscription hostname | 443/TCP |
 
+> GoWave verifies local HTTP-01 responses for both names before requesting a certificate; external DNS and reachability are checked separately.
+
 ## Quick start
 
 One command opens the menu: **1. GoWave stable**, **2. 3x-ui**, **3. GoWave Preview**, **0. Exit**. Stable keeps the existing Nginx, DNS and subscription setup wizard. Preview is an experimental snapshot for fresh test VPS deployments only.

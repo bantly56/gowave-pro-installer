@@ -4,6 +4,11 @@
 
 Справочник относится к [gowave-pro.sh](gowave-pro.sh). Встроенные функции не являются публичным API: оператор запускает команды ниже, а не вызывает функции напрямую. / The functions are internal; use the commands below.
 
+## GoWave: подготовка TLS / TLS setup
+
+- `gw_prepare_acme_webroot`: выставляет 0755 только для управляемых каталогов ACME, отклоняет симлинки и небезопасных владельцев. / Sets explicit permissions on managed ACME directories only, rejects unsafe owners and symlinks.
+- `gw_probe_http01`: проверяет выдачу временного открытого файла для обоих доменов на локальном Nginx; удаляет пробу и останавливает Certbot при ошибке. / Verifies local HTTP-01 responses for both names, cleans up and stops certificate issuance on failure. Not an external DNS check.
+
 ## Профили 3x-ui / 3x-ui profiles
 
 - Выбор пары DNS-имён проверяет оба адреса, не подставляет сторонний сайт в SNI и выпускает сертификат на оба имени. / The hostname selector checks both names and uses the verified VPN name for REALITY SNI.
