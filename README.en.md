@@ -228,3 +228,5 @@ Do not delete the panel data if installation fails. Replacement does not migrate
 This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets stable GoWave **v1.5.0** and offers a separate experimental **dev-644e7af** snapshot. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Syntax and configuration generation are checked separately; a full VPS deployment and real client connections have not been verified. Start with a test server.
 
 Additional VPS nodes are not deployed. Remove passwords, tokens and subscription URLs before sharing logs.
+
+**Ubuntu compatibility:** preflight 1.0.1 uses `/root/gowave-pro-install.log` (root-only) without changing system `/var/log` permissions. Existing logs are untouched.

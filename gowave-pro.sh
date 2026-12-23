@@ -1099,14 +1099,14 @@ fetch_verified_bootstrap() {
 run_packaged_preflight() {
   local asset digest arch
   case "$(uname -m)" in
-    x86_64|amd64) arch=amd64; digest=88e33a09183043deb476841008141c239920da029d1b431c0d1e8a68f2c04a73 ;;
-    aarch64|arm64) arch=arm64; digest=a3a874b1c01f3040edda94ec6e9a6d7cd34e707c802a83c6700be2012f269a31 ;;
+    x86_64|amd64) arch=amd64; digest=4cb3b2545ce87365dc5878c073cc6739e93178ca10a8426a01f0fe27b92b714d ;;
+    aarch64|arm64) arch=arm64; digest=a88b651260d8a33bedee39e609625fce06bdeff2ba2c1f8366dc42654a675b0a ;;
     *) die 'Готовая сборка поддерживает Linux amd64 и arm64.' ;;
   esac
   asset="$tmp/gowave-preflight-linux-$arch"
   curl -q --proto '=https' --proto-redir '=https' -fLsS \
     --connect-timeout 15 --max-time 120 --max-filesize 10485760 --retry 2 -o "$asset" \
-    "https://github.com/bantly56/gowave-pro-installer/releases/download/preflight-v1.0.0/gowave-preflight-linux-$arch" ||
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/preflight-v1.0.1/gowave-preflight-linux-$arch" ||
     die 'Не удалось скачать готовую проверку сервера.'
   printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
     die 'Контрольная сумма готовой сборки не совпала. Ничего не запускаю.'
@@ -2699,6 +2699,22 @@ if s.count(old) != 1:
     raise SystemExit("Unexpected upstream release downloader; refusing to run")
 p.write_text(s.replace(old, new.rstrip()), encoding="utf-8")
 GW_PIN_RELEASE
+# Ubuntu may grant syslog group write access to /var/log. Keep installer
+# logs in a root-controlled parent instead of changing OS permissions.
+python3 - "$tmp/install.sh" <<'GW_PIN_INSTALL_LOG'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text(encoding="utf-8")
+for old, new in (
+    ("LOG=/var/log/gowave-install.log", "LOG=/root/gowave-pro-install.log"),
+    ('    : >>"$LOG"', '    (umask 077; : >>"$LOG")'),
+):
+    if s.count(old) != 1:
+        raise SystemExit("Unexpected upstream log handling; refusing to run")
+    s = s.replace(old, new)
+p.write_text(s, encoding="utf-8")
+GW_PIN_INSTALL_LOG
 bash -n "$tmp/install.sh"
 open_install_receipt
 phase_print 'Запускаю готовый модуль предварительной проверки.'
@@ -2729,7 +2745,7 @@ gowave_release_args=(--stable --version v1.5.0)
 [[ $GW_PRO_PANEL_CHANNEL != dev ]] || gowave_release_args=(--dev)
 env -u SHELLOPTS -u BASH_ENV bash "$tmp/install.sh" "${gowave_release_args[@]}" --lang ru --my-next-install-would-be-manual \
   8>&"$receipt_write" {receipt_read}<&- {receipt_write}>&- ||
-  die "GoWave завершил установку с ошибкой. Не удаляйте данные. Старая конфигурация: ${backup:-не заменялась}. Лог: /var/log/gowave-install.log. Для восстановления входа: gowave cli."
+  die "GoWave завершил установку с ошибкой. Не удаляйте данные. Старая конфигурация: ${backup:-не заменялась}. Лог: /root/gowave-pro-install.log. Для восстановления входа: gowave cli."
 exec {receipt_write}>&-
 
 phase_print 'Проверяю Nginx, локальную ноду, сертификаты и таймер продления.'

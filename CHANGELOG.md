@@ -213,3 +213,8 @@
 [Коммит / Commit](https://github.com/bantly56/gowave-pro-installer/commit/dc6e5c6f18996d64e703275a05252561c22d3900)
 
 - Панель GoWave, администратор, локальная нода, подписки, четыре транспорта на TCP 443 и автоматический HTTPS через Certbot. / GoWave panel, admin, local node, subscriptions, four transports on TCP 443 and automatic HTTPS through Certbot.
+
+## 2026-12-23 · Preflight 1.0.1
+
+- Исправлен отказ на стандартном Ubuntu с `/var/log` root:syslog 0775: журнал установки вынесен в `/root/gowave-pro-install.log`, родитель и файл проверяются, лог создаётся с umask 077; права ОС не меняются. / Fixed Ubuntu preflight without weakening the private-log checks.
+- Unit tests cover normal group-writable system log directory, private log, symlink rejection and writable parent rejection. Both architecture binaries are checksum-pinned.

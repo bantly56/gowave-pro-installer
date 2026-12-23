@@ -178,3 +178,5 @@
 - `config_snapshot_tool()`: копирует только ожидаемые управляемые файлы и разрешённые пары Certbot; проверяет SHA-256, права и соответствие ключа сертификату; автоматического восстановления нет. / Copies only explicit managed files and verified Certbot pairs into a root-only snapshot, validates hashes and TLS pairs; no live restore.
 - `network_report()`: read-only сетевые параметры Linux без системной оптимизации. / Local network settings, no tuning applied.
 - `restart_managed_panel()`: блокировка, явное подтверждение и перезапуск единственной распознанной панели, проверка службы. / Explicitly confirmed restart of the recognized panel only.
+
+**Preflight 1.0.1:** журнал устанавливается в `/root/gowave-pro-install.log`; проверяются владелец, права, тип и приватность файла, системные права `/var/log` не изменяются. / Validates the private root log and does not change system log directory permissions.
