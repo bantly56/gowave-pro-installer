@@ -1099,14 +1099,14 @@ fetch_verified_bootstrap() {
 run_packaged_preflight() {
   local asset digest arch
   case "$(uname -m)" in
-    x86_64|amd64) arch=amd64; digest=4cb3b2545ce87365dc5878c073cc6739e93178ca10a8426a01f0fe27b92b714d ;;
-    aarch64|arm64) arch=arm64; digest=a88b651260d8a33bedee39e609625fce06bdeff2ba2c1f8366dc42654a675b0a ;;
+    x86_64|amd64) arch=amd64; digest=5bdcf7de75998b9d707e63c03cc41a6ce937acd60eba187191e0461ae6d3146b ;;
+    aarch64|arm64) arch=arm64; digest=37712974bbf4c3829deef99589623ac5539fc5128688e55b4ebe3c7d997d2bbd ;;
     *) die 'Готовая сборка поддерживает Linux amd64 и arm64.' ;;
   esac
   asset="$tmp/gowave-preflight-linux-$arch"
   curl -q --proto '=https' --proto-redir '=https' -fLsS \
     --connect-timeout 15 --max-time 120 --max-filesize 10485760 --retry 2 -o "$asset" \
-    "https://github.com/bantly56/gowave-pro-installer/releases/download/preflight-v1.0.1/gowave-preflight-linux-$arch" ||
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/preflight-v1.0.2/gowave-preflight-linux-$arch" ||
     die 'Не удалось скачать готовую проверку сервера.'
   printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
     die 'Контрольная сумма готовой сборки не совпала. Ничего не запускаю.'
@@ -2351,7 +2351,9 @@ else
   [[ $answer == yes ]] || { printf 'Отменено.\n'; exit 0; }
 fi
 
-tmp=$(mktemp -d -- /tmp/gowave-pro.XXXXXXXX)
+[[ -d /root && ! -L /root && $(stat -c '%u:%a' -- /root) =~ ^0:(700|750|755)$ ]] || die 'Небезопасный каталог /root для временных файлов установки.'
+# Avoid RAM-backed /tmp for the large GoWave release assets.
+tmp=$(umask 077; mktemp -d -- /root/gowave-pro.XXXXXXXX)
 trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -2709,6 +2711,7 @@ s = p.read_text(encoding="utf-8")
 for old, new in (
     ("LOG=/var/log/gowave-install.log", "LOG=/root/gowave-pro-install.log"),
     ('    : >>"$LOG"', '    (umask 077; : >>"$LOG")'),
+    ('    WORK=$(mktemp -d)', '    WORK=$(umask 077; mktemp -d -- /root/gowave-upstream.XXXXXXXX)'),
 ):
     if s.count(old) != 1:
         raise SystemExit("Unexpected upstream log handling; refusing to run")

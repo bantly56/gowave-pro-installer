@@ -218,3 +218,7 @@
 
 - Исправлен отказ на стандартном Ubuntu с `/var/log` root:syslog 0775: журнал установки вынесен в `/root/gowave-pro-install.log`, родитель и файл проверяются, лог создаётся с umask 077; права ОС не меняются. / Fixed Ubuntu preflight without weakening the private-log checks.
 - Unit tests cover normal group-writable system log directory, private log, symlink rejection and writable parent rejection. Both architecture binaries are checksum-pinned.
+
+## 2026-12-23 · Preflight 1.0.2
+
+- Fix: GoWave staging directories use private disk-backed `/root`, including upstream WORK; `/tmp` may be a small Ubuntu RAM-backed filesystem. 512 MiB disk floor and 64 MiB runtime temporary space. No mount, quota or system permission changes.

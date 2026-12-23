@@ -180,3 +180,5 @@
 - `restart_managed_panel()`: блокировка, явное подтверждение и перезапуск единственной распознанной панели, проверка службы. / Explicitly confirmed restart of the recognized panel only.
 
 **Preflight 1.0.1:** журнал устанавливается в `/root/gowave-pro-install.log`; проверяются владелец, права, тип и приватность файла, системные права `/var/log` не изменяются. / Validates the private root log and does not change system log directory permissions.
+
+**Preflight 1.0.2:** каталоги загрузки релиза и upstream WORK перенесены в приватный `/root`; диск проверяется отдельно от маленького системного `/tmp`. / Distinguishes disk-backed staging from runtime tmpfs.

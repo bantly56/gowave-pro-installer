@@ -230,3 +230,5 @@ This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave
 Additional VPS nodes are not deployed. Remove passwords, tokens and subscription URLs before sharing logs.
 
 **Ubuntu compatibility:** preflight 1.0.1 uses `/root/gowave-pro-install.log` (root-only) without changing system `/var/log` permissions. Existing logs are untouched.
+
+**Small VPS:** preflight 1.0.2 stages GoWave release downloads under private disk-backed `/root` directories, cleaned on exit. The system `/tmp` needs 64 MiB free, while the staging disk needs 512 MiB. No changes to tmpfs settings.

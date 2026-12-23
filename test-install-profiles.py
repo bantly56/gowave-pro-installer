@@ -448,13 +448,16 @@ print("PASS: fixed GoWave release assets verified for amd64/arm64; offline, tamp
 # The installer must never write secrets beneath Ubuntu's group-writable /var/log.
 with tempfile.TemporaryDirectory() as d:
     path = Path(d)/"upstream.sh"
-    path.write_text('LOG=/var/log/gowave-install.log\n    : >>"$LOG"\n    chmod 600 "$LOG"\n')
+    path.write_text('LOG=/var/log/gowave-install.log\n    : >>"$LOG"\n    chmod 600 "$LOG"\n    WORK=$(mktemp -d)\n')
     patch = heredoc("GW_PIN_INSTALL_LOG")
     subprocess.run(["python3", "-c", patch, str(path)], check=True)
     result=path.read_text()
     assert 'LOG=/root/gowave-pro-install.log' in result
     assert '(umask 077; : >>"$LOG")' in result
     assert '/var/log/' not in result
+    assert '/root/gowave-upstream.XXXXXXXX' in result
+    assert '/root/gowave-pro.XXXXXXXX' in script
+    assert '/tmp/gowave-pro.XXXXXXXX' not in script
     assert subprocess.run(["python3", "-c", patch, str(path)],capture_output=True).returncode != 0
     assert script.rindex("GW_PIN_INSTALL_LOG\n") < script.rindex("run_packaged_preflight\n")
 print("PASS: pinned upstream log relocation to private root-controlled path, exact anchors fail closed.")
