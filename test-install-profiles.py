@@ -354,7 +354,7 @@ extended_wait_https() { :; }
     import hashlib
     loader = script[script.index("run_packaged_preflight() {"):script.index("prepare_verified_bootstraps() {")]
     good_asset = t / "fake-preflight"
-    good_asset.write_text('#!/bin/sh\ntest "$1" = check && printf "%s\\n" "$1" > "$GATE_LOG"\n')
+    good_asset.write_text('#!/bin/sh\ncase "$1" in check|check-replace) ;; *) exit 1 ;; esac\n  printf "%s\\n" "$1" >> "$GATE_LOG"\n')
     digest = hashlib.sha256(good_asset.read_bytes()).hexdigest()
     import re
     loader = re.sub(r"digest=[0-9a-f]{64}", "digest=" + digest, loader)
@@ -392,7 +392,12 @@ curl(){
             assert url_log.read_text().strip().endswith("/gowave-preflight-linux-" + suffix)
         else:
             assert not url_log.exists()
+    gate_log.unlink(missing_ok=True)
+    result = subprocess.run(["bash","-c",gate_sh.replace("\nrun_packaged_preflight\n", "\nmode=replace\nrun_packaged_preflight\ncheck_archived_host_preflight\n")],capture_output=True, text=True, timeout=5,
+        env={**os.environ,"TARGET":str(t),"SOURCE_ASSET":str(good_asset),"GATE_LOG":str(gate_log),"DOWNLOAD_LOG":str(url_log),"FAKE_ARCH":"x86_64","CASE":"good"})
+    assert result.returncode==0 and gate_log.read_text().splitlines()==["check-replace","check"],result
     assert script.rindex("run_packaged_preflight\n") < script.rindex("  prepare_replacement\n")
+    assert script.rindex("  prepare_replacement\n") < script.rindex("  check_archived_host_preflight\n") < script.rindex("  rollback_enabled=no\n")
     for args in (["--help"], ["--list-routing-profiles"]):
         assert subprocess.run(["bash",str(root/"gowave-pro.sh"),*args],capture_output=True,timeout=5).returncode == 0
 

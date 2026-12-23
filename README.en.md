@@ -133,7 +133,7 @@ On a dedicated VPN server, replacement mode recognizes typical **3x-ui / 3x-ui-p
 curl -fsSL 'https://raw.githubusercontent.com/bantly56/gowave-pro-installer/main/gowave-pro.sh' -o gowave-pro.sh && bash gowave-pro.sh --replace-panels
 ```
 
-For a read-only preview, run `sudo bash gowave-pro.sh --check-replace` separately. To confirm replacement, type `REPLACE VPN PANELS`. The script keeps previous files under `/root/gowave-replaced.*`, stops recognized services and containers, then starts a new GoWave installation with an empty database and a new admin. Users, VPN credentials and subscriptions are not migrated. Docker volumes and existing TLS certificates are not deleted; old containers are kept stopped. Replacement stops if the web server configuration is not recognized or Caddy/Apache is present.
+For a read-only preview, run `sudo bash gowave-pro.sh --check-replace` separately. To confirm replacement, type `REPLACE VPN PANELS`. The script keeps previous files under `/root/gowave-replaced.*`, stops recognized services and containers, then starts a new GoWave installation with an empty database and a new admin. Users, VPN credentials and subscriptions are not migrated. Docker volumes and existing TLS certificates are not deleted; old containers are kept stopped. Replacement stops if the web server configuration is not recognized or Caddy/Apache is present. Starting with 1.0.1, the exact managed 3x-ui HTTPS gateway and its dedicated renewal timer are recognized; altered configurations are rejected. Preflight 1.0.3 checks the host before and after archiving existing GoWave. Both managed GoWave → GoWave and 3x-ui → GoWave completed live replacement on a dedicated Ubuntu 26.04.1 amd64 VPS with archives preserved and four working transports. Replacement is a fresh installation, not user migration.
 
 Before stopping the old panel, the script checks DNS: it asks for both of your own hostnames and the public VPS IP, or just a public IPv4 when generating automatic names. If the VPS has both A and AAAA records, enter both IP addresses separated by a space. Both hostnames must resolve exclusively to the listed addresses. Run the same read-only DNS check separately with:
 
@@ -216,7 +216,7 @@ These operations are exposed in the maintenance menu and introduce no dependency
 | The node does not start | `sudo journalctl -u gowave-node -n 50`. |
 | Check certificate renewal | `systemctl list-timers --all 'certbot*'` and `sudo bash gowave-pro.sh --test-renewal` (GoWave lineage only). |
 
-Do not delete the panel data if installation fails. Replacement does not migrate data. If it fails after stopping the old panel, keep the backup directory and restore the VPS snapshot for a full rollback. Replacement has not been tested on a live VPS.
+Do not delete the panel data if installation fails. Replacement does not migrate data. If it fails after stopping the old panel, keep the backup directory and restore the VPS snapshot for a full rollback. Replacement was live-tested for managed GoWave and 3x-ui on a dedicated VPS; other legacy installation layouts still require separate testing.
 
 ## Security notes
 
@@ -228,12 +228,12 @@ Do not delete the panel data if installation fails. Replacement does not migrate
 
 ## Status and limitations
 
-This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets stable GoWave **v1.5.0** and offers a separate experimental **dev-644e7af** snapshot. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Stable GoWave and 3x-ui passed live clean-install testing; the experimental Preview and automatic replacement workflows have not passed full live-install testing.
+This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets stable GoWave **v1.5.0** and offers a separate experimental **dev-644e7af** snapshot. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Stable GoWave and 3x-ui passed live clean-install testing; the experimental Preview has not passed full live-install testing. Managed GoWave and 3x-ui replacement into GoWave passed on a dedicated VPS.
 
 Additional VPS nodes are not deployed. Remove passwords, tokens and subscription URLs before sharing logs.
 
-**Ubuntu compatibility:** preflight 1.0.2 uses `/root/gowave-pro-install.log` (root-only) without changing system `/var/log` permissions. Existing logs are untouched.
+**Ubuntu compatibility:** preflight 1.0.3 uses `/root/gowave-pro-install.log` (root-only) without changing system `/var/log` permissions. Existing logs are untouched.
 
-**Small VPS:** preflight 1.0.2 stages GoWave release downloads under private disk-backed `/root` directories, cleaned on exit. The system `/tmp` needs 64 MiB free, while the staging disk needs 512 MiB. No changes to tmpfs settings.
+**Small VPS:** preflight 1.0.3 stages GoWave release downloads under private disk-backed `/root` directories, cleaned on exit. The system `/tmp` needs 64 MiB free, while the staging disk needs 512 MiB. No changes to tmpfs settings.
 
-**Live VPS QA 2026-12-23:** two clean installs on Ubuntu 26.04.1 LTS amd64 (1 CPU, 956 MiB RAM): 3x-ui v3.12.0 (module 1.1.5) and GoWave v1.5.0 (commit `15cdcf6`, restrictive `umask 077`). For both panels, external HTTPS login, Happ and Mihomo subscriptions, and traffic through all four transports passed (HTTP 200, 4/4). Local diagnostics, TLS, backup integrity, separate restore staging and config snapshots passed. ARM64, other OS versions, custom hostnames, IPv6 and automated replacement were not live-tested in this cycle. GoWave apt package installation waits up to 300 seconds for the dpkg frontend lock without stopping updates or deleting lock files.
+**Live VPS QA 2026-12-23:** two clean installs on Ubuntu 26.04.1 LTS amd64 (1 CPU, 956 MiB RAM): 3x-ui v3.12.0 (module 1.1.5) and GoWave v1.5.0 (commit `15cdcf6`, restrictive `umask 077`). For both panels, external HTTPS login, Happ and Mihomo subscriptions, and traffic through all four transports passed (HTTP 200, 4/4). Local diagnostics, TLS, backup integrity, separate restore staging and config snapshots passed. In 1.0.1, both managed GoWave → GoWave and 3x-ui → GoWave replacements also passed with archive preservation, login, subscriptions and 4/4 transports. ARM64, other OS versions, owned registered domains, IPv6 and other legacy layouts were not live-tested. GoWave apt package installation waits up to 300 seconds for the dpkg frontend lock without stopping updates or deleting lock files.

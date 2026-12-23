@@ -501,3 +501,6 @@ for text_input,expected in (("no\n",[]),("RESTART PANEL\n",["CALL:restart x-ui.s
 p=subprocess.run(["bash","-c",harness+"\nrestart_managed_panel gowave"],text=True,input="RESTART PANEL\n",capture_output=True,timeout=5)
 assert p.returncode!=0 and "CALL:" not in p.stdout,p
 print("PASS: explicit restart confirmation, exact service, changed installation refused.")
+
+# Exercise the exact 3x-ui replacement templates in the existing offline CI job.
+subprocess.run([sys.executable, str(root / "test-replacement-plan.py")], check=True)

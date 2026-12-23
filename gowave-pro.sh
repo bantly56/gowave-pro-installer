@@ -1099,19 +1099,28 @@ fetch_verified_bootstrap() {
 run_packaged_preflight() {
   local asset digest arch
   case "$(uname -m)" in
-    x86_64|amd64) arch=amd64; digest=5bdcf7de75998b9d707e63c03cc41a6ce937acd60eba187191e0461ae6d3146b ;;
-    aarch64|arm64) arch=arm64; digest=37712974bbf4c3829deef99589623ac5539fc5128688e55b4ebe3c7d997d2bbd ;;
+    x86_64|amd64) arch=amd64; digest=8b546fbd030164fcd1547ae653c8af4779f2633f163fe10474fd37d848075781 ;;
+    aarch64|arm64) arch=arm64; digest=c3886da939cf0ccd5601e4f1e463961de727d7cc9de3bdddd090e3c0fa8fe97c ;;
     *) die 'Готовая сборка поддерживает Linux amd64 и arm64.' ;;
   esac
   asset="$tmp/gowave-preflight-linux-$arch"
   curl -q --proto '=https' --proto-redir '=https' -fLsS \
     --connect-timeout 15 --max-time 120 --max-filesize 10485760 --retry 2 -o "$asset" \
-    "https://github.com/bantly56/gowave-pro-installer/releases/download/preflight-v1.0.2/gowave-preflight-linux-$arch" ||
+    "https://github.com/bantly56/gowave-pro-installer/releases/download/preflight-v1.0.3/gowave-preflight-linux-$arch" ||
     die 'Не удалось скачать готовую проверку сервера.'
   printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --status ||
     die 'Контрольная сумма готовой сборки не совпала. Ничего не запускаю.'
-  chmod 0700 -- "$asset" && "$asset" check ||
+  local preflight_action=check
+  [[ ${mode:-install} != replace ]] || preflight_action=check-replace
+  chmod 0700 -- "$asset" && "$asset" "$preflight_action" ||
     die 'Предварительная проверка сборкой не пройдена. Текущие службы не остановлены.'
+  verified_preflight_asset=$asset
+  verified_preflight_digest=$digest
+}
+
+check_archived_host_preflight() {
+  printf '%s  %s\n' "$verified_preflight_digest" "$verified_preflight_asset" | sha256sum --check --status &&
+    "$verified_preflight_asset" check || die 'После сохранения старой панели проверка чистого хоста не пройдена; возвращаю старое состояние.'
 }
 
 # Pin the release files independently of the remote checksum manifest.
@@ -2101,20 +2110,117 @@ case "$state" in
   running|degraded) ;;
   *) die 'systemd не готов. Запустите на отдельном Linux VPS с systemd.' ;;
 esac
+managed_xui_replacement_https() {
+  timeout 45 python3 - <<'GW_XUI_REPLACEMENT_CHECK'
+# The normalised fingerprints correspond to the exact installer-generated
+# 1.1.5 templates. No credentials or host-specific values are printed.
+import hashlib, os, re, stat, subprocess, sys
+from pathlib import Path
+
+def safe_read(path, uid=0):
+    p=Path(path)
+    if p.resolve(strict=True)!=p: raise ValueError('symlink')
+    with os.fdopen(os.open(p,os.O_NOFOLLOW|os.O_NONBLOCK|os.O_RDONLY),'rb') as f:
+        s=os.fstat(f.fileno())
+        if s.st_uid!=uid or not stat.S_ISREG(s.st_mode) or s.st_mode&0o022 or not 1<=s.st_size<=131072: raise ValueError('unsafe file')
+        return f.read(131073).decode('utf-8')
+
+def one(pat,text):
+    m=re.findall(pat,text,re.M)
+    if len(m)!=1: raise ValueError('unexpected shape')
+    return m[0]
+
+def digest(text): return hashlib.sha256(text.encode()).hexdigest()
+
+def verify(http,stream,renew,timer):
+    names=list(dict.fromkeys(re.findall(r'^    server_name ([a-z0-9.-]+);$',http,re.M)))
+    if len(names)!=(2 if stream is not None else 1): raise ValueError('names')
+    if not all(len(n)<=253 and len(n.split('.'))>=2 and all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',l) for l in n.split('.')) for n in names): raise ValueError('domain')
+    panel=one(r'^    location \^~ (/[a-f0-9]{32}/) \{\n        proxy_pass http://127\.0\.0\.1:17890;$',http)
+    pairs=[(names[0],'panel.example.net'),(panel,'/11111111111111111111111111111111/')]
+    if stream is not None:
+        ws=one(r'^    location = (/[a-zA-Z0-9_-]{6,80}/?) \{\n        proxy_pass http://127\.0\.0\.1:18501;$',http)
+        x=one(r'^    location \^~ (/[a-zA-Z0-9_-]{6,80}/) \{\n        proxy_pass http://127\.0\.0\.1:18502;$',http)
+        grpc=one(r'^    location \^~ (/[a-zA-Z0-9_-]{6,80}/) \{\n        grpc_pass grpc://127\.0\.0\.1:18503;$',http)
+        pairs += [(names[1],'vpn.example.net'),(ws,'/fixtureWS/'),(x,'/fixtureX/'),(grpc,'/fixtureGRPC/')]
+    if len(set(p for p,_ in pairs))!=len(pairs): raise ValueError('overlap')
+    # One-pass literal substitution avoids overlapping names and replacement collisions.
+    pattern=re.compile('|'.join(re.escape(p) for p,_ in sorted(pairs,key=lambda a:-len(a[0]))))
+    normalize=lambda t:pattern.sub(lambda m:dict(pairs)[m.group()],t)
+    h=digest(normalize(http))
+    if stream is None:
+        if h!='08b33ccdb60ae422c882a2cde461ec541c3c2b0224c98618dd4a7cc5e2c7e13f': raise ValueError('unknown https')
+    elif h not in {'b06a6bfa2f190bf082d0a05f5f0c0812e85491fe7a5c5581a7c00c4acbe7e547','709c0dd282615238d42693c495510aebf8708ced0f8e4b3e27b7ac07234dc831'} or digest(normalize(stream))!='dacd97927d6cc37583e97a1418b14421cae51560a5e7be35c18c9d7b1e4fece0': raise ValueError('unknown gateway')
+    if digest(normalize(renew))!='aba65babd891cf45539e7b36cb0e9a22c655002ee835cd257068e6b35accb9eb' or digest(timer)!='2cf366703af9091296b4d0dc9465a183b41ad4085cff94e5bd675e97dd0f99d2': raise ValueError('unknown renewal')
+
+def check_main(main,has_stream,conffiles):
+    include='\ninclude /etc/nginx/gowave-xui-stream.conf;\n'
+    if has_stream:
+        if not main.endswith(include) or main.count('include /etc/nginx/gowave-xui-stream.conf;')!=1: raise ValueError('unknown main include')
+        main=main[:-len(include)]
+    matches=re.findall(r'^\s*/etc/nginx/nginx\.conf\s+([0-9a-f]{32})(?:\s|$)',conffiles,re.M)
+    if len(matches)!=1 or hashlib.md5(main.encode(),usedforsecurity=False).hexdigest()!=matches[0]: raise ValueError('modified nginx.conf')
+
+def main():
+    nginx=Path('/etc/nginx'); sy=nginx/'gowave-xui-stream.conf'
+    http=safe_read(nginx/'conf.d/gowave-xui-https.conf')
+    stream=safe_read(sy) if sy.exists() or sy.is_symlink() else None
+    verify(http,stream,safe_read('/etc/systemd/system/gowave-xui-certbot.service'),safe_read('/etc/systemd/system/gowave-xui-certbot.timer'))
+    conf=subprocess.check_output(['dpkg-query','-W','-f=${Conffiles}','nginx-common'],text=True,timeout=10)
+    check_main(safe_read(nginx/'nginx.conf'),stream is not None,conf)
+    default=nginx/'sites-enabled/default'
+    if default.exists() or default.is_symlink():
+        target=nginx/'sites-available/default'
+        if not default.is_symlink() or default.resolve(strict=True)!=target: raise ValueError('custom default site')
+        hashes=re.findall(r'^\s*/etc/nginx/sites-available/default\s+([0-9a-f]{32})(?:\s|$)',conf,re.M)
+        if len(hashes)!=1 or hashlib.md5(safe_read(target).encode(),usedforsecurity=False).hexdigest()!=hashes[0]: raise ValueError('modified default site')
+    service=safe_read('/etc/systemd/system/x-ui.service')
+    if one(r'^ExecStart=(.+)$',service)!='/usr/local/x-ui/x-ui' or one(r'^ExecStartPre=(.+)$',service)!='/usr/local/x-ui/gowave-local-guard --guard-local': raise ValueError('unknown panel service')
+    for unit in ('x-ui.service','gowave-xui-certbot.service','gowave-xui-certbot.timer'):
+        drop=subprocess.check_output(['systemctl','show',unit,'--property=DropInPaths','--value'],text=True,timeout=5).strip()
+        fragment=subprocess.check_output(['systemctl','show',unit,'--property=FragmentPath','--value'],text=True,timeout=5).strip()
+        if drop or fragment!='/etc/systemd/system/'+unit: raise ValueError('custom unit')
+    for path in ('/var/lib/gowave-xui-https','/var/www/gowave-xui-acme'):
+        p=Path(path); st=p.lstat()
+        if p.resolve(strict=True)!=p or not stat.S_ISDIR(st.st_mode) or st.st_uid!=0 or st.st_mode&0o022: raise ValueError('unsafe managed directory')
+    print('https-gateway' if stream is not None else 'https')
+
+if __name__=='__main__':
+    try: main()
+    except (OSError,ValueError,UnicodeError,subprocess.SubprocessError):
+        print('Не совпала управляемая конфигурация 3x-ui/HTTPS; замена отменена.',file=sys.stderr)
+        sys.exit(1)
+GW_XUI_REPLACEMENT_CHECK
+}
+
 # Fresh deployment on a dedicated VPN host. Never purge Docker or system packages.
 replacement_plan() {
-  local p u f id dir image svc ngsite
+  local p u f id dir image svc ngsite xui_https_mode=''
   paths=() units=() containers=() found=0
+  # Only recognise our exact HTTPS template; marker comments alone do not
+  # prove a vhost or renewal job belongs to the installer.
+  if [[ -e /etc/nginx/conf.d/gowave-xui-https.conf || -L /etc/nginx/conf.d/gowave-xui-https.conf ||
+        -e /etc/nginx/gowave-xui-stream.conf || -L /etc/nginx/gowave-xui-stream.conf ]]; then
+    [[ $(managed_panel_kind) == 3xui ]] || die 'Не распознана единственная управляемая 3x-ui.'
+    xui_https_mode=$(managed_xui_replacement_https) || die 'HTTPS-конфигурация 3x-ui не распознана.'
+    [[ $xui_https_mode == https || $xui_https_mode == https-gateway ]] || die 'Неизвестный режим 3x-ui.'
+    units+=(gowave-xui-certbot.timer gowave-xui-certbot.service)
+    paths+=(/var/lib/gowave-xui-https /var/www/gowave-xui-acme)
+  fi
   for p in /etc/x-ui /usr/local/x-ui /opt/gowave /opt/gowave-docker \
            /opt/gowave-node /opt/gowave-extended /opt/gowave-subpage \
            /opt/remnawave /opt/remnanode /opt/remnawave-subscription-page; do
     if [[ -e "$p" || -L "$p" ]]; then
       [[ -d "$p" && ! -L "$p" ]] || die "Нестандартный путь $p. Замена остановлена."
+      if [[ -n $xui_https_mode && $p != /etc/x-ui && $p != /usr/local/x-ui ]]; then
+        die "Найдена другая панель: $p. Замена отменена."
+      fi
       paths+=("$p"); found=1
     fi
   done
   for u in gowave-update.path x-ui gowave gowave-node remnanode; do
     if systemctl cat "$u" >/dev/null 2>&1; then
+      if [[ -n $xui_https_mode && $u != x-ui ]]; then die "Найдена другая служба: $u."; fi
       units+=("$u"); found=1
     fi
   done
@@ -2145,17 +2251,27 @@ replacement_plan() {
     [[ ! -e "$p" && ! -L "$p" ]] || die "Найден неподдерживаемый сервис $p. Ничего не изменено."
   done
 
+  xui_renew_paths=()
+  [[ -z $xui_https_mode ]] || xui_renew_paths=(/etc/systemd/system/gowave-xui-certbot.timer /etc/systemd/system/gowave-xui-certbot.service)
   nginx_paths=()
   if [[ -d /etc/nginx ]]; then
     [[ -f /etc/nginx/nginx.conf && ! -L /etc/nginx/nginx.conf ]] ||
       die 'Нестандартный основной конфиг Nginx.'
     command -v nginx >/dev/null || die 'Конфигурация Nginx есть, бинарник недоступен.'
     nginx -t >/dev/null 2>&1 || die 'Текущая конфигурация Nginx не проходит nginx -t.'
-    for f in /etc/nginx/conf.d/*.conf /etc/nginx/sites-enabled/* /etc/nginx/stream-enabled/* /etc/nginx/gowave-stream.conf; do
+    for f in /etc/nginx/conf.d/*.conf /etc/nginx/sites-enabled/* /etc/nginx/stream-enabled/* /etc/nginx/gowave-stream.conf /etc/nginx/gowave-xui-stream.conf; do
       [[ -e "$f" || -L "$f" ]] || continue
       [[ -f "$f" ]] || die "Нестандартная конфигурация Nginx: $f."
       ngsite=false
-      if [[ $f == /etc/nginx/conf.d/gowave.conf ]] &&
+      if [[ -n $xui_https_mode && $f != /etc/nginx/conf.d/gowave-xui-https.conf &&
+            $f != /etc/nginx/gowave-xui-stream.conf && $f != /etc/nginx/sites-enabled/default ]]; then
+        die "Найден другой активный конфиг Nginx: $f. Замена отменена."
+      fi
+      if [[ -n $xui_https_mode && $f == /etc/nginx/conf.d/gowave-xui-https.conf ]]; then
+        ngsite=true
+      elif [[ $xui_https_mode == https-gateway && $f == /etc/nginx/gowave-xui-stream.conf ]]; then
+        ngsite=true
+      elif [[ $f == /etc/nginx/conf.d/gowave.conf ]] &&
          grep -Eq 'gowave-(acme|cover)|Managed by Gowave' "$f"; then
         ngsite=true
       elif [[ $f == /etc/nginx/gowave-stream.conf ]] &&
@@ -2197,6 +2313,8 @@ replacement_plan() {
   printf 'Для новой установки распознано: %d каталогов, %d служб, %d Docker-контейнеров, %d конфигов Nginx.\n' \
     "${#paths[@]}" "${#units[@]}" "${#containers[@]}" "${#nginx_paths[@]}"
   (("${#paths[@]}")) && printf '  %s\n' "${paths[@]}"
+  (("${#units[@]}")) && printf '  Служба: %s\n' "${units[@]}"
+  (("${#nginx_paths[@]}")) && printf '  Конфиг: %s\n' "${nginx_paths[@]}"
   return 0
 }
 
@@ -2254,19 +2372,25 @@ prepare_replacement() {
   if systemctl is-active --quiet nginx; then
     systemctl stop nginx || die "Не удалось остановить Nginx. Копии: $backup"
   fi
-  for p in "${paths[@]}" "${nginx_paths[@]}" \
-      /etc/systemd/system/gowave.service /etc/systemd/system/gowave.service.d \
+  local extra_paths=()
+  if (( ${#xui_renew_paths[@]} )); then
+    extra_paths=(/etc/systemd/system/x-ui.service "${xui_renew_paths[@]}")
+  else
+    extra_paths=(/etc/systemd/system/gowave.service /etc/systemd/system/gowave.service.d \
       /etc/systemd/system/gowave-node.service /etc/systemd/system/gowave-node.service.d \
       /etc/systemd/system/gowave-update.path /etc/systemd/system/gowave-update.service \
       /etc/systemd/system/remnanode.service /etc/systemd/system/x-ui.service \
       /usr/local/bin/gowave /var/lib/gowave-node /var/lib/remnanode \
-      /var/www/gowave-cover /var/www/gowave-acme; do
+      /var/www/gowave-cover /var/www/gowave-acme)
+  fi
+  for p in "${paths[@]}" "${nginx_paths[@]}" "${extra_paths[@]}"; do
     archive_path "$p"
   done
   if [[ -f /etc/nginx/nginx.conf ]]; then
     : >"$backup/nginx-main-changed"
     sed -i \
       -e '\#^include /etc/nginx/gowave-stream\.conf;$#d' \
+      -e '\#^include /etc/nginx/gowave-xui-stream\.conf;$#d' \
       -e '\#^stream { include /etc/nginx/stream-enabled/\*\.conf; }$#d' \
       -e 's#^load_module /usr/lib/nginx/modules/ngx_stream_module.so; ##' \
       /etc/nginx/nginx.conf
@@ -2807,8 +2931,11 @@ if [[ $GW_PRO_DOMAIN_PRESET == yes ]]; then
   check_dns_plan "$GW_PRO_PANEL" "$GW_PRO_SUB" "${gw_ips[@]}" || die 'DNS изменился. Установка отменена.'
 fi
 if [[ $mode == replace ]]; then
+  phase_print 'Повторяю проверку старой панели перед остановкой.'
+  replacement_plan
   phase_print 'Сохраняю файлы и останавливаю старую панель.'
   prepare_replacement
+  check_archived_host_preflight
   check_ports
   printf '%s\n' upstream-starting >"$backup/phase"
   rollback_enabled=no

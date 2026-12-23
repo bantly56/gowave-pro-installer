@@ -6,6 +6,13 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-23 · Безопасная замена панелей / Safer panel replacement · Installer 1.0.1 Stable
+
+- Исправлено распознавание собственного двухдоменного HTTPS-шлюза 3x-ui, включены только проверенные конфиги и собственные службы продления TLS. Изменённые и чужие vhost/units отклоняются, перед остановкой выполняется повторная проверка.
+- Preflight 1.0.3: режим `check-replace` принимает только точный управляемый каталог GoWave `root:gowave` с sticky-правами 1770 и ожидаемыми владельцами конфигурации, базы и бинарника; обычная чистая установка по-прежнему запрещает запись группы. После архивирования выполняется обычная проверка до запуска upstream.
+- Replacement archives the exact managed 3x-ui HTTPS configs, renewal job and certificate state. No migration of old users or keys; auto-rollback remains limited to the period before launching upstream.
+- Offline regression tests cover both HTTPS gateway styles, unexpected configs, permissions, symlinks, archive gate and repeat plan. Live Ubuntu 26.04.1 amd64: managed GoWave → GoWave and 3x-ui → GoWave both completed with old database/config/TLS archives preserved, all local checks passing, external HTTPS login and Happ/Mihomo subscriptions, and real 4/4 VPN transport requests returning HTTP 200 after each replacement. Temporary clients removed after tests. ARM64 runtime, other OS versions and other legacy layouts not live-tested.
+
 ## 2026-12-23 · Stable installer / Проверка на живом VPS
 
 - На реальном VPS с Ubuntu 26.04.1 LTS amd64 проведены чистые установки обеих панелей: HTTPS-вход, обе подписки, 4/4 транспорта на каждой; проверены резервные копии, TLS и диагностика. Preview остаётся экспериментальным; ARM64 и автозамена не проверены живым тестом.

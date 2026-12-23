@@ -187,4 +187,6 @@
 
 **Preflight 1.0.1:** журнал устанавливается в `/root/gowave-pro-install.log`; проверяются владелец, права, тип и приватность файла, системные права `/var/log` не изменяются. / Validates the private root log and does not change system log directory permissions.
 
+**Preflight 1.0.3:** `check-replace` accepts only the recognized sticky GoWave directory; the normal `check` is repeated after archival and before upstream starts. Managed 3x-ui HTTPS/renewal recognition uses exact normalized fingerprints and rejects changed configurations. Both managed GoWave → GoWave and 3x-ui → GoWave completed live Ubuntu 26.04 amd64 replacement (archive and 4/4 traffic verification). / Только точный управляемый каталог, повторная проверка после архивирования; чужие и изменённые конфиги отклоняются.
+
 **Preflight 1.0.2:** каталоги загрузки релиза и upstream WORK перенесены в приватный `/root`; диск проверяется отдельно от маленького системного `/tmp`. / Distinguishes disk-backed staging from runtime tmpfs.

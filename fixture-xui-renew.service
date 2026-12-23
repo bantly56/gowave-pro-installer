@@ -1,0 +1,10 @@
+[Unit]
+Description=Renew the GoWave Pro 3x-ui HTTPS certificate
+After=network-online.target nginx.service
+Wants=network-online.target
+Requires=nginx.service
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=6min
+ExecStart=/usr/bin/certbot renew --quiet --non-interactive --config /dev/null --config-dir /var/lib/gowave-xui-https/config --work-dir /var/lib/gowave-xui-https/work --logs-dir /var/lib/gowave-xui-https/logs --cert-name panel.example.net --deploy-hook "/usr/bin/systemctl reload nginx.service"
