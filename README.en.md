@@ -228,12 +228,12 @@ Do not delete the panel data if installation fails. Replacement does not migrate
 
 ## Status and limitations
 
-This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets stable GoWave **v1.5.0** and offers a separate experimental **dev-644e7af** snapshot. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Syntax and configuration generation are checked separately; a full VPS deployment and real client connections have not been verified. Start with a test server.
+This independent wrapper extends the [GoWave](https://github.com/aaaSaZaN/gowave) installer and targets stable GoWave **v1.5.0** and offers a separate experimental **dev-644e7af** snapshot. It downloads two upstream scripts from a pinned revision and verifies their SHA-256 hashes. Stable GoWave and 3x-ui passed live clean-install testing; the experimental Preview and automatic replacement workflows have not passed full live-install testing.
 
 Additional VPS nodes are not deployed. Remove passwords, tokens and subscription URLs before sharing logs.
 
-**Ubuntu compatibility:** preflight 1.0.1 uses `/root/gowave-pro-install.log` (root-only) without changing system `/var/log` permissions. Existing logs are untouched.
+**Ubuntu compatibility:** preflight 1.0.2 uses `/root/gowave-pro-install.log` (root-only) without changing system `/var/log` permissions. Existing logs are untouched.
 
 **Small VPS:** preflight 1.0.2 stages GoWave release downloads under private disk-backed `/root` directories, cleaned on exit. The system `/tmp` needs 64 MiB free, while the staging disk needs 512 MiB. No changes to tmpfs settings.
 
-**Live VPS QA 2026-12-23:** 3x-ui 1.1.5 fresh install on Ubuntu 26.04 amd64: external HTTPS panel, both subscription formats, all four transports via Windows client (HTTP 200), backup verification and isolated restore staging. ARM64 not executed. GoWave apt package installation waits up to 300 seconds for the dpkg frontend lock without stopping updates or deleting lock files.
+**Live VPS QA 2026-12-23:** two clean installs on Ubuntu 26.04.1 LTS amd64 (1 CPU, 956 MiB RAM): 3x-ui v3.12.0 (module 1.1.5) and GoWave v1.5.0 (commit `15cdcf6`, restrictive `umask 077`). For both panels, external HTTPS login, Happ and Mihomo subscriptions, and traffic through all four transports passed (HTTP 200, 4/4). Local diagnostics, TLS, backup integrity, separate restore staging and config snapshots passed. ARM64, other OS versions, custom hostnames, IPv6 and automated replacement were not live-tested in this cycle. GoWave apt package installation waits up to 300 seconds for the dpkg frontend lock without stopping updates or deleting lock files.

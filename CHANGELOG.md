@@ -6,6 +6,15 @@
 
 > **Публичный журнал / Public changelog.** Здесь описываем новые изменения без исходников и патчей. Наработки, помеченные «В разработке», не входят в публичный установщик. Действующая команда установки не меняется. / This log describes new work without publishing source or patches. Items marked “In development” are not in the public installer. The existing installation command is unchanged.
 
+## 2026-12-23 · Stable installer / Проверка на живом VPS
+
+- На реальном VPS с Ubuntu 26.04.1 LTS amd64 проведены чистые установки обеих панелей: HTTPS-вход, обе подписки, 4/4 транспорта на каждой; проверены резервные копии, TLS и диагностика. Preview остаётся экспериментальным; ARM64 и автозамена не проверены живым тестом.
+- GoWave v1.5.0 (commit `15cdcf6`) and 3x-ui v3.12.0 (module 1.1.5) completed clean installs on Ubuntu 26.04.1 LTS amd64, 1 CPU / 956 MiB RAM.
+- Both panels: external HTTPS login, Happ and Mihomo subscriptions, real client traffic via REALITY, WS, XHTTP and gRPC (4/4 HTTP 200 on each).
+- Local diagnostics, TLS, backup integrity, isolated restore staging and config snapshots passed. All four public offline test suites passed.
+- Stable components: 3x-ui module 1.1.5, preflight 1.0.2, Xray Config Studio 1.0.0. Superseded pre-releases are retained for history; the upstream Preview remains experimental.
+- ARM64, other OS versions, custom names, IPv6 and automatic panel replacement have not completed a live test cycle. This is not a full security audit.
+
 ## 2026-12-23 · Проверка HTTP-01 перед выпуском TLS / HTTP-01 precheck
 
 - GoWave: каталог интерфейса теперь явно доступен на чтение пользователю службы, после запуска проверяется доступ к index.html; симлинки отклоняются. / Explicit frontend directory modes and service-account read check.
