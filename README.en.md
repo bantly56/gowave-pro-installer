@@ -33,7 +33,7 @@ In GoWave mode, the wizard checks the OS, required tools and local ports before 
 
 On Ubuntu 26.04, after you confirm installation, the script refreshes APT indexes and checks that Nginx, its stream module, Certbot, nftables, and jq can be installed. Certbot requires the `universe` component. The separate `--check` command neither updates package indexes nor installs packages.
 
-The **3x-ui preview** installs [3x-ui v3.12.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.12.0) on a dedicated clean VPS. Enter a separate **panel hostname** and **VPN hostname**, or let the wizard generate and verify a pair of free names. REALITY SNI uses the verified VPN hostname. Enter `1` to consent to HTTPS and `1` again to start.
+The **3x-ui module 1.1.5** installs [3x-ui v3.12.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.12.0) on a dedicated clean VPS. Enter a separate **panel hostname** and **VPN hostname**, or let the wizard generate and verify a pair of free names. REALITY SNI uses the verified VPN hostname. Enter `1` to consent to HTTPS and `1` again to start.
 
 After HTTPS succeeds, the installer creates **VLESS REALITY**, **VLESS WebSocket + TLS**, **VLESS XHTTP + TLS**, **Trojan gRPC + TLS**, one starter client, and private **Happ/raw** and **Mihomo** subscriptions. All four links use the VPN hostname on TCP **443**. HTTP-01 also needs inbound TCP **80**. The local backend ports are not exposed.
 
@@ -232,3 +232,5 @@ Additional VPS nodes are not deployed. Remove passwords, tokens and subscription
 **Ubuntu compatibility:** preflight 1.0.1 uses `/root/gowave-pro-install.log` (root-only) without changing system `/var/log` permissions. Existing logs are untouched.
 
 **Small VPS:** preflight 1.0.2 stages GoWave release downloads under private disk-backed `/root` directories, cleaned on exit. The system `/tmp` needs 64 MiB free, while the staging disk needs 512 MiB. No changes to tmpfs settings.
+
+**Live VPS QA 2026-12-23:** 3x-ui 1.1.5 fresh install on Ubuntu 26.04 amd64: external HTTPS panel, both subscription formats, all four transports via Windows client (HTTP 200), backup verification and isolated restore staging. ARM64 not executed. GoWave apt package installation waits up to 300 seconds for the dpkg frontend lock without stopping updates or deleting lock files.

@@ -222,3 +222,8 @@
 ## 2026-12-23 · Preflight 1.0.2
 
 - Fix: GoWave staging directories use private disk-backed `/root`, including upstream WORK; `/tmp` may be a small Ubuntu RAM-backed filesystem. 512 MiB disk floor and 64 MiB runtime temporary space. No mount, quota or system permission changes.
+
+## 2026-12-23 · APT lock and live 3x-ui tests
+
+- GoWave: APT waits up to 300 seconds for the frontend lock instead of aborting immediately during unattended upgrades. System update services and lock files are untouched.
+- Live 3x-ui module 1.1.5 fresh install on Ubuntu 26.04 amd64, two HTTPS names, both subscriptions and four real external client transport checks passed; backup, verification and isolated restore staged. Exact modules 1.1.2/1.1.3/1.1.4 confirmed local diagnostics, repair preview and backup, respectively. ARM64 runtime untested.

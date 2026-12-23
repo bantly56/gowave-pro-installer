@@ -448,7 +448,7 @@ print("PASS: fixed GoWave release assets verified for amd64/arm64; offline, tamp
 # The installer must never write secrets beneath Ubuntu's group-writable /var/log.
 with tempfile.TemporaryDirectory() as d:
     path = Path(d)/"upstream.sh"
-    path.write_text('LOG=/var/log/gowave-install.log\n    : >>"$LOG"\n    chmod 600 "$LOG"\n    WORK=$(mktemp -d)\n')
+    path.write_text('LOG=/var/log/gowave-install.log\n    : >>"$LOG"\n    chmod 600 "$LOG"\n    WORK=$(mktemp -d)\n    run env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"\n')
     patch = heredoc("GW_PIN_INSTALL_LOG")
     subprocess.run(["python3", "-c", patch, str(path)], check=True)
     result=path.read_text()
@@ -456,6 +456,7 @@ with tempfile.TemporaryDirectory() as d:
     assert '(umask 077; : >>"$LOG")' in result
     assert '/var/log/' not in result
     assert '/root/gowave-upstream.XXXXXXXX' in result
+    assert 'apt-get -o DPkg::Lock::Timeout=300 install -y' in result
     assert '/root/gowave-pro.XXXXXXXX' in script
     assert '/tmp/gowave-pro.XXXXXXXX' not in script
     assert subprocess.run(["python3", "-c", patch, str(path)],capture_output=True).returncode != 0

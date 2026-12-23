@@ -2712,6 +2712,8 @@ for old, new in (
     ("LOG=/var/log/gowave-install.log", "LOG=/root/gowave-pro-install.log"),
     ('    : >>"$LOG"', '    (umask 077; : >>"$LOG")'),
     ('    WORK=$(mktemp -d)', '    WORK=$(umask 077; mktemp -d -- /root/gowave-upstream.XXXXXXXX)'),
+    ('run env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"',
+     'run env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y "$@"'),
 ):
     if s.count(old) != 1:
         raise SystemExit("Unexpected upstream log handling; refusing to run")
